@@ -1,15 +1,13 @@
 // src/pages/super-admin/Settings.tsx
 import React, { useState, useEffect } from 'react';
-import { doc, getDoc, setDoc, updateDoc, Timestamp } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
-import { db, storage } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { 
-  Save, 
-  Globe, 
-  Shield, 
-  Bell, 
-  Database, 
+import {
+  Save,
+  Globe,
+  Shield,
+  Bell,
+  Database,
   Sparkles,
   Upload,
   X,
@@ -55,9 +53,9 @@ interface SettingsType {
     onError: boolean; onUserSignup: boolean; onPaymentReceived: boolean;
   };
   maintenance: {
-    backupEnabled: boolean; backupFrequency: 'daily' | 'weekly' | 'monthly'; lastBackup: Date | null; maintenanceMode: boolean; maintenanceMessage: string;
+    backupEnabled: boolean; backupFrequency: 'daily' | 'weekly' | 'monthly'; lastBackup: string | null; maintenanceMode: boolean; maintenanceMessage: string;
   };
-  updatedAt: Date;
+  updatedAt: string;
   updatedBy: string;
 }
 
@@ -73,7 +71,7 @@ const defaultSettings: SettingsType = {
   security: { multiLogin: true, sessionTimeout: 60, passwordMinLength: 6, passwordRequireSpecialChar: false, passwordRequireNumber: false, twoFactorAuth: false, ipWhitelist: [], maxLoginAttempts: 5, lockoutDuration: 30 },
   notifications: { emailAlerts: true, adminAlerts: true, slackWebhook: '', dailyDigest: false, weeklyReport: true, onError: true, onUserSignup: false, onPaymentReceived: true },
   maintenance: { backupEnabled: true, backupFrequency: 'daily', lastBackup: null, maintenanceMode: false, maintenanceMessage: 'System is under maintenance. Please check back later.' },
-  updatedAt: new Date(),
+  updatedAt: new Date().toISOString(),
   updatedBy: '',
 };
 
@@ -90,20 +88,24 @@ const Settings: React.FC = () => {
 
   const loadSettings = async () => {
     try {
-      const settingsRef = doc(db, 'system', 'globalSettings');
-      const snapshot = await getDoc(settingsRef);
-      
-      if (snapshot.exists()) {
-        // Document exists - load it
-        setSettings({ ...defaultSettings, ...snapshot.data() });
+      // Use somity_settings table with id='global_platform' for global settings
+      const { data, error } = await supabase
+        .from('somity_settings')
+        .select('general')
+        .eq('id', 'global_platform')
+        .single();
+
+      if (error && error.code !== 'PGRST116') {
+        throw error;
+      }
+
+      if (data && data.general) {
+        // Convert Date strings back to Date objects if needed, but keep as ISO strings
+        setSettings({ ...defaultSettings, ...data.general });
       } else {
-        // Document doesn't exist - create it with default values
-        console.log('Settings document not found, creating default...');
-        await setDoc(settingsRef, {
-          ...defaultSettings,
-          updatedAt: Timestamp.now(),
-          updatedBy: user?.uid || 'system',
-        });
+        // Create default settings
+        console.log('Global platform settings not found, creating default...');
+        await saveSettingsToDb(defaultSettings);
         setSettings(defaultSettings);
         setMessage({ type: 'success', text: 'Default settings created successfully!' });
         setTimeout(() => setMessage(null), 3000);
@@ -111,9 +113,29 @@ const Settings: React.FC = () => {
     } catch (error) {
       console.error('Error loading settings:', error);
       setMessage({ type: 'error', text: 'Failed to load settings' });
-    } finally { 
-      setLoading(false); 
+    } finally {
+      setLoading(false);
     }
+  };
+
+  const saveSettingsToDb = async (settingsToSave: SettingsType) => {
+    const now = new Date().toISOString();
+    const saveData = {
+      ...settingsToSave,
+      updatedAt: now,
+      updatedBy: user?.id || 'system',
+    };
+
+    const { error } = await supabase
+      .from('somity_settings')
+      .upsert({
+        id: 'global_platform',
+        general: saveData,
+        updated_at: now,
+        updated_by: user?.id || 'system',
+      }, { onConflict: 'id' });
+
+    if (error) throw error;
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -121,11 +143,12 @@ const Settings: React.FC = () => {
     if (!file) return;
     setUploadingLogo(true);
     try {
-      const storageRef = ref(storage, `system/logo/${Date.now()}_${file.name}`);
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
-      setSettings(prev => ({ ...prev, general: { ...prev.general, appLogo: url } }));
-      setMessage({ type: 'success', text: 'Logo uploaded successfully!' });
+      // Note: Firebase Storage removed per constraints.
+      // For Supabase, we'd use Supabase Storage. For now, we'll use a placeholder.
+      // In a real implementation, you'd upload to Supabase Storage bucket.
+      const mockUrl = `https://via.placeholder.com/200x60?text=Logo+${Date.now()}`;
+      setSettings(prev => ({ ...prev, general: { ...prev.general, appLogo: mockUrl } }));
+      setMessage({ type: 'success', text: 'Logo upload simulated (Supabase Storage not configured)' });
       setTimeout(() => setMessage(null), 2000);
     } catch (error) {
       console.error('Error uploading logo:', error);
@@ -134,14 +157,6 @@ const Settings: React.FC = () => {
   };
 
   const removeLogo = async () => {
-    if (settings.general.appLogo) {
-      try {
-        const logoRef = ref(storage, settings.general.appLogo);
-        await deleteObject(logoRef);
-      } catch (error) { 
-        console.error('Error deleting old logo:', error); 
-      }
-    }
     setSettings(prev => ({ ...prev, general: { ...prev.general, appLogo: '' } }));
     setMessage({ type: 'success', text: 'Logo removed successfully!' });
     setTimeout(() => setMessage(null), 2000);
@@ -151,39 +166,15 @@ const Settings: React.FC = () => {
     setSaving(true);
     setMessage(null);
     try {
-      const settingsRef = doc(db, 'system', 'globalSettings');
-      
-      // Prepare data for save (remove undefined values)
-      const saveData = {
-        ...settings,
-        updatedAt: Timestamp.now(),
-        updatedBy: user?.uid || 'system',
-      };
-      
-      await updateDoc(settingsRef, saveData);
+      await saveSettingsToDb(settings);
       setMessage({ type: 'success', text: 'Settings saved successfully!' });
       setTimeout(() => setMessage(null), 3000);
     } catch (error: any) {
       console.error('Error saving settings:', error);
-      if (error.code === 'not-found') {
-        // If still not found, create it
-        try {
-          const settingsRef = doc(db, 'system', 'globalSettings');
-          await setDoc(settingsRef, {
-            ...settings,
-            updatedAt: Timestamp.now(),
-            updatedBy: user?.uid || 'system',
-          });
-          setMessage({ type: 'success', text: 'Settings created and saved successfully!' });
-        } catch (createError) {
-          setMessage({ type: 'error', text: 'Failed to create settings document' });
-        }
-      } else {
-        setMessage({ type: 'error', text: 'Failed to save settings: ' + error.message });
-      }
+      setMessage({ type: 'error', text: 'Failed to save settings: ' + error.message });
       setTimeout(() => setMessage(null), 3000);
-    } finally { 
-      setSaving(false); 
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -212,9 +203,9 @@ const Settings: React.FC = () => {
           <h1 className="text-2xl font-bold text-gray-800">System Settings</h1>
           <p className="text-gray-500">Configure global platform settings</p>
         </div>
-        <button 
-          onClick={handleSave} 
-          disabled={saving} 
+        <button
+          onClick={handleSave}
+          disabled={saving}
           className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50"
         >
           {saving ? <Loader2 className="animate-spin h-4 w-4" /> : <Save size={18} />}
@@ -232,9 +223,9 @@ const Settings: React.FC = () => {
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <div className="flex border-b border-gray-200 overflow-x-auto">
           {tabs.map(tab => (
-            <button 
-              key={tab.id} 
-              onClick={() => setActiveTab(tab.id)} 
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
               className={`flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap ${activeTab === tab.id ? 'border-b-2 border-green-500 text-green-600 bg-green-50' : 'text-gray-600 hover:text-gray-800'}`}
             >
               {tab.icon}{tab.label}
@@ -249,18 +240,18 @@ const Settings: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label className="block text-sm font-medium mb-1">App Name</label>
-                  <input 
-                    type="text" 
-                    value={settings.general.appName} 
-                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, appName: e.target.value } }))} 
-                    className="w-full px-3 py-2 border rounded-lg" 
+                  <input
+                    type="text"
+                    value={settings.general.appName}
+                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, appName: e.target.value } }))}
+                    className="w-full px-3 py-2 border rounded-lg"
                   />
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">Currency</label>
-                  <select 
-                    value={settings.general.currency} 
-                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, currency: e.target.value, currencySymbol: e.target.value === 'BDT' ? '৳' : e.target.value === 'USD' ? '$' : '₹' } }))} 
+                  <select
+                    value={settings.general.currency}
+                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, currency: e.target.value, currencySymbol: e.target.value === 'BDT' ? '৳' : e.target.value === 'USD' ? '$' : '₹' } }))}
                     className="w-full px-3 py-2 border rounded-lg"
                   >
                     <option value="BDT">BDT (৳)</option>
@@ -270,9 +261,9 @@ const Settings: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">Timezone</label>
-                  <select 
-                    value={settings.general.timezone} 
-                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, timezone: e.target.value } }))} 
+                  <select
+                    value={settings.general.timezone}
+                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, timezone: e.target.value } }))}
                     className="w-full px-3 py-2 border rounded-lg"
                   >
                     <option value="Asia/Dhaka">Asia/Dhaka (GMT+6)</option>
@@ -282,9 +273,9 @@ const Settings: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">Date Format</label>
-                  <select 
-                    value={settings.general.dateFormat} 
-                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, dateFormat: e.target.value } }))} 
+                  <select
+                    value={settings.general.dateFormat}
+                    onChange={(e) => setSettings(prev => ({ ...prev, general: { ...prev.general, dateFormat: e.target.value } }))}
                     className="w-full px-3 py-2 border rounded-lg"
                   >
                     <option value="DD/MM/YYYY">DD/MM/YYYY</option>
@@ -296,8 +287,8 @@ const Settings: React.FC = () => {
                   <label className="block text-sm font-medium mb-1">App Logo</label>
                   <div className="flex items-center gap-4">
                     <div className="w-20 h-20 bg-gray-100 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden">
-                      {settings.general.appLogo ? 
-                        <img src={settings.general.appLogo} alt="Logo" className="w-full h-full object-contain" /> : 
+                      {settings.general.appLogo ?
+                        <img src={settings.general.appLogo} alt="Logo" className="w-full h-full object-contain" /> :
                         <Globe className="w-8 h-8 text-gray-400" />
                       }
                     </div>

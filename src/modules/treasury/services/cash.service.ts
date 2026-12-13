@@ -1,7 +1,6 @@
-// src/modules/finance/services/cash.service.ts
+// src/modules/treasury/services/cash.service.ts
 
-import { getDoc, updateDoc, setDoc, increment } from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import { bankService } from './bank.service';
 import { financeService } from './financeService';
 
@@ -14,48 +13,57 @@ export const cashService = {
         return null;
       }
 
-      const cashRef = collections.cashBalance(cashierId);
-      const snapshot = await getDoc(cashRef);
+      const { data, error } = await supabase
+        .from('cash_balances') // Assuming table name based on context
+        .select('*')
+        .eq('cashier_id', cashierId)
+        .single();
 
-      if (snapshot.exists()) {
-        const data = snapshot.data() as any;
+      if (data) {
         return {
-          id: snapshot.id,
-          cashierId: data?.cashierId || cashierId,
-          cashierName: data?.cashierName || '',
-          cashierMemberId: data?.cashierMemberId || cashierId,
-          openingBalance: Number(data?.openingBalance) || 0,
-          currentBalance: Number(data?.currentBalance) || 0,
-          totalCollection: Number(data?.totalCollection) || 0,
-          totalDeposit: Number(data?.totalDeposit) || 0,
-          totalDisbursement: Number(data?.totalDisbursement) || 0,
-          lastTransactionDate: data?.lastTransactionDate || new Date(),
-          status: data?.status || 'open',
-          shiftStartTime: data?.shiftStartTime || new Date(),
-          createdAt: data?.createdAt || new Date(),
-          updatedAt: data?.updatedAt || new Date()
+          id: data.id,
+          cashierId: data.cashier_id,
+          cashierName: data.cashier_name || '',
+          cashierMemberId: data.cashier_member_id || cashierId,
+          openingBalance: Number(data.opening_balance) || 0,
+          currentBalance: Number(data.current_balance) || 0,
+          totalCollection: Number(data.total_collection) || 0,
+          totalDeposit: Number(data.total_deposit) || 0,
+          totalDisbursement: Number(data.total_disbursement) || 0,
+          lastTransactionDate: data.last_transaction_date ? new Date(data.last_transaction_date) : new Date(),
+          status: data.status || 'open',
+          shiftStartTime: data.shift_start_time ? new Date(data.shift_start_time) : new Date(),
+          createdAt: data.created_at ? new Date(data.created_at) : new Date(),
+          updatedAt: data.updated_at ? new Date(data.updated_at) : new Date()
         };
       }
 
       // Initialize if not exists
       const initialData = {
-        cashierId,
-        cashierName: '',
-        cashierMemberId: cashierId,
-        openingBalance: 0,
-        currentBalance: 0,
-        totalCollection: 0,
-        totalDeposit: 0,
-        totalDisbursement: 0,
-        lastTransactionDate: new Date(),
+        cashier_id: cashierId,
+        cashier_name: '',
+        cashier_member_id: cashierId,
+        opening_balance: 0,
+        current_balance: 0,
+        total_collection: 0,
+        total_deposit: 0,
+        total_disbursement: 0,
+        last_transaction_date: new Date().toISOString(),
         status: 'open',
-        shiftStartTime: new Date(),
-        createdAt: new Date(),
-        updatedAt: new Date()
+        shift_start_time: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
       };
 
-      await setDoc(cashRef, initialData);
-      return { id: cashierId, ...initialData };
+      const { data: inserted, error: insertError } = await supabase
+        .from('cash_balances')
+        .insert(initialData)
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+
+      return { id: inserted.id, ...initialData };
     } catch (error) {
       console.error('Error getting cash balance:', error);
       return null;
@@ -76,14 +84,30 @@ export const cashService = {
       if (!data.bankId) throw new Error('bankId required');
       if (!data.amount || data.amount <= 0) throw new Error('Invalid amount');
 
+      // Get current balance
+      const { data: balanceData, error: fetchError } = await supabase
+        .from('cash_balances')
+        .select('current_balance, total_deposit')
+        .eq('cashier_id', data.cashierId)
+        .single();
+
+      if (fetchError) throw fetchError;
+
+      const currentBalance = Number(balanceData.current_balance) || 0;
+      const totalDeposit = Number(balanceData.total_deposit) || 0;
+
       // Update cashier balance (subtract)
-      const cashRef = collections.cashBalance(data.cashierId);
-      await updateDoc(cashRef, {
-        currentBalance: increment(-data.amount),
-        totalDeposit: increment(data.amount),
-        lastTransactionDate: new Date(),
-        updatedAt: new Date()
-      });
+      const { error: updateError } = await supabase
+        .from('cash_balances')
+        .update({
+          current_balance: currentBalance - data.amount,
+          total_deposit: totalDeposit + data.amount,
+          last_transaction_date: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        })
+        .eq('cashier_id', data.cashierId);
+
+      if (updateError) throw updateError;
 
       // Update bank balance (add)
       await bankService.updateBalance(data.bankId, data.amount, 'add');

@@ -1,91 +1,98 @@
 // ==========================================
-// Participant Service — Firestore CRUD
+// Participant Service — Supabase CRUD
 // ==========================================
 
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  serverTimestamp,
-  Timestamp,
-  writeBatch,
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import type {
   InvestmentParticipant,
   ParticipantCreateInput,
   ParticipantUpdateInput,
 } from '../types';
 
-const COLLECTION = 'investmentParticipants';
+const TABLE = 'investment_participants';
 
-const fromFirestore = (id: string, data: Record<string, unknown>): InvestmentParticipant => {
+const fromSupabase = (data: any): InvestmentParticipant => {
   return {
-    id,
     ...data,
-    created_date:
-      data.created_date instanceof Timestamp
-        ? data.created_date.toDate().toISOString()
-        : (data.created_date as string | undefined),
+    id: data.id,
+    created_date: data.created_at,
   } as InvestmentParticipant;
 };
 
 export const participantService = {
   async create(input: ParticipantCreateInput): Promise<InvestmentParticipant> {
-    const docRef = await addDoc(collection(db, COLLECTION), {
-      ...input,
-      created_date: serverTimestamp(),
-    });
-    const created = await getDoc(docRef);
-    return fromFirestore(created.id, created.data() as Record<string, unknown>);
+    const { data, error } = await supabase
+      .from(TABLE)
+      .insert(input)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return fromSupabase(data);
   },
 
   async bulkCreate(inputs: ParticipantCreateInput[]): Promise<void> {
-    const batch = writeBatch(db);
-    inputs.forEach((input) => {
-      const ref = doc(collection(db, COLLECTION));
-      batch.set(ref, { ...input, created_date: serverTimestamp() });
-    });
-    await batch.commit();
+    const { error } = await supabase
+      .from(TABLE)
+      .insert(inputs);
+
+    if (error) throw error;
   },
 
   async listByInvestment(investmentId: string): Promise<InvestmentParticipant[]> {
-    const q = query(collection(db, COLLECTION), where('investment_id', '==', investmentId));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => fromFirestore(d.id, d.data() as Record<string, unknown>));
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select('*')
+      .eq('investment_id', investmentId);
+
+    if (error) throw error;
+    return (data || []).map(fromSupabase);
   },
 
   // Only the Somity's own rows (one per investment) — used for the "Funded" column on the list page.
   async listSomity(): Promise<InvestmentParticipant[]> {
-    const q = query(collection(db, COLLECTION), where('participant_type', '==', 'Somity'));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => fromFirestore(d.id, d.data() as Record<string, unknown>));
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select('*')
+      .eq('participant_type', 'Somity');
+
+    if (error) throw error;
+    return (data || []).map(fromSupabase);
   },
 
   async listAll(): Promise<InvestmentParticipant[]> {
-    const snap = await getDocs(collection(db, COLLECTION));
-    return snap.docs.map((d) => fromFirestore(d.id, d.data() as Record<string, unknown>));
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select('*');
+
+    if (error) throw error;
+    return (data || []).map(fromSupabase);
   },
 
   async update(id: string, input: ParticipantUpdateInput): Promise<void> {
-    await updateDoc(doc(db, COLLECTION, id), { ...input });
+    const { error } = await supabase
+      .from(TABLE)
+      .update(input)
+      .eq('id', id);
+
+    if (error) throw error;
   },
 
   async remove(id: string): Promise<void> {
-    await deleteDoc(doc(db, COLLECTION, id));
+    const { error } = await supabase
+      .from(TABLE)
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
   },
 
   async removeByInvestment(investmentId: string): Promise<void> {
-    const q = query(collection(db, COLLECTION), where('investment_id', '==', investmentId));
-    const snap = await getDocs(q);
-    const batch = writeBatch(db);
-    snap.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+    const { error } = await supabase
+      .from(TABLE)
+      .delete()
+      .eq('investment_id', investmentId);
+
+    if (error) throw error;
   },
 };

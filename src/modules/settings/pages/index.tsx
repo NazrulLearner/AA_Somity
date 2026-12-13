@@ -1,8 +1,7 @@
 // src/modules/settings/pages/index.tsx
 
 import React, { useState, useEffect } from 'react';
-import { getDoc, setDoc } from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import type { SomitySettings } from '../../../types/settings';
 import { DEFAULT_SOMITY_SETTINGS } from '../../../types/settings';
 import { toast } from 'sonner';
@@ -42,14 +41,14 @@ const SomitySettingsPage: React.FC = () => {
   const [showScrollButtons, setShowScrollButtons] = useState(false);
   const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const tabsContainerRef = React.useRef<HTMLDivElement>(null);
-  
-  const { 
-    validateSettingsChange, 
-    warnings, 
-    showWarningModal, 
-    setShowWarningModal, 
-    pendingChanges, 
-    setPendingChanges 
+
+  const {
+    validateSettingsChange,
+    warnings,
+    showWarningModal,
+    setShowWarningModal,
+    pendingChanges,
+    setPendingChanges
   } = useSettingsValidation();
 
   // Helper: Get collectors list from settings
@@ -68,21 +67,17 @@ const SomitySettingsPage: React.FC = () => {
   const fetchSettings = async () => {
     try {
       setLoading(true);
-      const settingsDoc = await getDoc(collections.somitySettings());
-      const data = settingsDoc.exists() ? settingsDoc.data() : {};
-      const generalData = data.general || {};
-      const loadedSettings = {
-        ...DEFAULT_SOMITY_SETTINGS,
-        ...data,
-        general: {
-          ...DEFAULT_SOMITY_SETTINGS.general,
-          ...generalData,
-          somityName: generalData.somityName ?? DEFAULT_SOMITY_SETTINGS.general.somityName,
-          somityEmail: generalData.somityEmail ?? DEFAULT_SOMITY_SETTINGS.general.somityEmail,
-          somityPhone: generalData.somityPhone ?? DEFAULT_SOMITY_SETTINGS.general.somityPhone,
-          somityAddress: generalData.somityAddress ?? DEFAULT_SOMITY_SETTINGS.general.somityAddress,
-        },
-      };
+      const { data, error } = await supabase
+        .from('somity_settings')
+        .select('*')
+        .single();
+
+      if (error && error.code !== 'PGRST116') throw error;
+
+      const loadedSettings = data
+        ? { ...DEFAULT_SOMITY_SETTINGS, ...data }
+        : DEFAULT_SOMITY_SETTINGS;
+
       setSettings(loadedSettings);
       setOriginalSettings(loadedSettings);
     } catch (error) {
@@ -134,10 +129,15 @@ const SomitySettingsPage: React.FC = () => {
   const performSave = async (settingsToSave: SomitySettings) => {
     try {
       setSaving(true);
-      await setDoc(collections.somitySettings(), {
-        ...settingsToSave,
-        updatedAt: new Date()
-      }, { merge: true });
+      const { error } = await supabase
+        .from('somity_settings')
+        .upsert({
+          ...settingsToSave,
+          updated_at: new Date().toISOString()
+        });
+
+      if (error) throw error;
+
       setOriginalSettings(settingsToSave);
       setShowSaveSuccess(true);
       toast.success('✅ সেটিংস সফলভাবে সংরক্ষণ করা হয়েছে!');
@@ -151,20 +151,20 @@ const SomitySettingsPage: React.FC = () => {
 
   const handleSave = async () => {
     const hasChanges = JSON.stringify(settings) !== JSON.stringify(originalSettings);
-    
+
     if (!hasChanges) {
       toast.info('ℹ️ কোনো পরিবর্তন করা হয়নি। দয়া করে প্রথমে কিছু পরিবর্তন করুন।');
       return;
     }
-    
+
     const warningsList = await validateSettingsChange(settings, originalSettings);
-    
+
     if (warningsList.length > 0) {
       setPendingChanges(settings);
       setShowWarningModal(true);
       return;
     }
-    
+
     await performSave(settings);
   };
 

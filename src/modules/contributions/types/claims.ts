@@ -34,6 +34,7 @@ export interface FeeClaim {
   reviewedAt?: string;
   receiptId?: string; // set after approval
   createdAt: string; // ISO
+  createdBy?: string;
   /** cash claim এ collector "টাকা পেয়েছি" বলেছে */
   collectorConfirmed?: boolean;
   collectorConfirmedBy?: string;

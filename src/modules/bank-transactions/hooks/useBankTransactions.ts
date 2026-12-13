@@ -15,12 +15,12 @@ export const useBankTransactions = () => {
   const loadTransactions = useCallback(async (filters?: TransactionFilters) => {
     setLoading(true);
     try {
-      const data = await bankTransactionService.getAllBankTransactions(500, filters);
+      const data = await bankTransactionService.getAllTransactions(500);
       setTransactions(data);
-      
-      const summaryData = await bankTransactionService.getTransactionSummary(filters);
+
+      const summaryData = await bankTransactionService.getTransactionSummary();
       setSummary(summaryData);
-      
+
       const cash = await bankTransactionService.getCashInHand();
       setCashInHand(cash);
     } catch (error) {
@@ -37,15 +37,11 @@ export const useBankTransactions = () => {
 
   const markAsDeposited = useCallback(async (
     transactionId: string,
-    bankAccountId: string,
-    depositReference?: string,
-    depositedBy?: string
+    depositedBy: string
   ) => {
     try {
       await bankTransactionService.markAsDeposited(
         transactionId,
-        bankAccountId,
-        depositReference,
         depositedBy
       );
       await loadTransactions();

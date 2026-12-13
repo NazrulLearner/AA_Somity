@@ -50,7 +50,7 @@ const FundTransfer: React.FC = () => {
       const [bankList, cash, transactions] = await Promise.all([
         bankService.getAllAccounts(),
         cashierId ? cashService.getCashBalance(cashierId) : Promise.resolve(null),
-        financeService.getAllTransactions(10)
+        financeService.getAllTransactions(500)
       ]);
 
       setBanks((bankList || []).filter(b => b.isActive));
@@ -179,6 +179,11 @@ const FundTransfer: React.FC = () => {
     return cashBalance?.currentBalance ?? 0;
   };
 
+  // direction-aware totals: to.id=bank => bank IN, from.id=bank => bank OUT
+  const totalTransfer = transferHistory.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const bankIn = transferHistory.filter(t => t.to?.type === 'bank').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const bankOut = transferHistory.filter(t => t.from?.type === 'bank').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
   if (loading) {
     return (
       <div className="flex justify-center items-center h-96">
@@ -235,16 +240,10 @@ const FundTransfer: React.FC = () => {
           <div className="bg-gradient-to-r from-purple-500 to-indigo-600 rounded-xl p-5 text-white">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-purple-100">
-                  মোট ট্রান্সফার (এ পর্যন্ত)
-                </p>
-                <p className="text-2xl font-bold">
-                  {formatAmount(
-                    transferHistory.reduce(
-                      (sum, t) => sum + (t.amount ?? 0),
-                      0
-                    )
-                  )}
+                <p className="text-sm text-purple-100">মোট ট্রান্সফার (এ পর্যন্ত)</p>
+                <p className="text-2xl font-bold">{formatAmount(totalTransfer)}</p>
+                <p className="text-xs text-purple-200 mt-1">
+                  ব্যাংকে আসা: <span className="font-semibold">+{formatAmount(bankIn)}</span> / ব্যাংক থেকে যাওয়া: <span className="font-semibold">−{formatAmount(bankOut)}</span>
                 </p>
               </div>
               <div className="p-3 bg-white/20 rounded-xl">
@@ -370,7 +369,7 @@ const FundTransfer: React.FC = () => {
                         <ArrowRight className="h-4 w-4 text-green-600" />
                       </div>
                       <span className="font-semibold text-gray-700">
-                        গন্তব্য (থেকে)
+                        গন্তব্য (যে)
                       </span>
                     </div>
 
@@ -560,7 +559,7 @@ const FundTransfer: React.FC = () => {
                       থেকে
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                      থেকে
+                      যে
                     </th>
                     <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">
                       পরিমাণ
@@ -571,7 +570,7 @@ const FundTransfer: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {transferHistory.map(tx => (
+                  {transferHistory.slice(0, 50).map(tx => (
                     <tr key={tx.id} className="hover:bg-gray-50">
                       <td className="px-6 py-3 text-sm">
                         {new Date(tx.createdAt).toLocaleDateString('bn-BD')}
@@ -600,8 +599,13 @@ const FundTransfer: React.FC = () => {
                           </span>
                         </div>
                       </td>
-                      <td className="px-6 py-3 text-right font-semibold text-green-600">
-                        {formatAmount(tx.amount ?? 0)}
+                      <td className="px-6 py-3 text-right">
+                        {(() => {
+                          const isBankIn = tx.to?.type === 'bank';
+                          const color = isBankIn ? 'text-green-600' : 'text-red-600';
+                          const sign = isBankIn ? '+' : '−';
+                          return <span className={`font-semibold ${color}`}>{sign}{formatAmount(tx.amount ?? 0)}</span>;
+                        })()}
                       </td>
                       <td className="px-6 py-3 text-sm font-mono">
                         {tx.referenceNo || '-'}

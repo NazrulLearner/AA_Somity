@@ -1,11 +1,7 @@
-// src/modules/settings/hooks/useBankAccounts.ts
+// src/modules/settings/hooks/useBankAccounts.ts (Supabase version)
 
 import { useState, useEffect, useCallback } from 'react';
-import { 
-  collection, getDocs, updateDoc, deleteDoc, doc, Timestamp,
-  query, where, orderBy, getDoc, setDoc, runTransaction
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import { toast } from 'sonner';
 import { generateId } from '../../../utils/generators/systemCounter';
 
@@ -31,47 +27,55 @@ export interface BankAccount {
   createdAt?: any;
   updatedAt?: any;
   updatedBy?: string;
-  deletedAt?: any;  // ✅ Track when deleted
-  deletedBy?: string; // ✅ Who deleted
+  deletedAt?: any;
+  deletedBy?: string;
 }
+
+// Map from Supabase row to BankAccount interface
+const fromSupabase = (row: any): BankAccount => ({
+  id: row.id,
+  accountId: row.id,
+  accountName: row.account_name || row.name || '',
+  accountNumber: row.account_number || '',
+  bankName: row.bank_name || '',
+  branchName: row.branch_name || '',
+  accountType: row.account_type || row.type || 'savings',
+  isActive: row.is_active === true,
+  balance: row.balance ?? row.current_balance ?? row.opening_balance ?? 0,
+  openingBalance: row.opening_balance || 0,
+  routingNumber: row.routing_number || '',
+  swiftCode: row.swift_code || '',
+  notes: row.notes || '',
+  ownerType: row.owner_type || 'somity',
+  ownerId: row.owner_id || '',
+  collectorId: row.collector_id,
+  collectorName: row.collector_name,
+  collectorMemberId: row.collector_member_id,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  updatedBy: row.updated_by
+});
 
 // ✅ Check if account has any transactions
 const checkAccountHasTransactions = async (accountId: string): Promise<boolean> => {
   try {
-    // Check in bank_transactions collection
-    const transactionsQuery = query(
-      collection(db, 'bank_transactions'),
-      where('bankAccountId', '==', accountId)
-    );
-    const transactionsSnap = await getDocs(transactionsQuery);
-    
-    if (transactionsSnap.size > 0) return true;
-    
-    // Check in contributions (linked transactions)
-    const contributionsQuery = query(
-      collection(db, 'contributions'),
-      where('linkedBankAccountId', '==', accountId)
-    );
-    const contributionsSnap = await getDocs(contributionsQuery);
+    // Check in bank_transactions table
+    const { count: txCount } = await supabase
+      .from('bank_transactions')
+      .select('id', { count: 'exact', head: true })
+      .eq('bank_account_id', accountId);
 
-    if (contributionsSnap.size > 0) return true;
+    if (txCount && txCount > 0) return true;
 
-    // ✅ Treasury fund_transactions (bank → cashier / cashier → bank transfers)
-    // — Settings-এ create করা account-এ Treasury transfer history থাকলে delete block
-    const fundFromQuery = query(
-      collection(db, 'fund_transactions'),
-      where('from.id', '==', accountId)
-    );
-    const fundFromSnap = await getDocs(fundFromQuery);
-    if (fundFromSnap.size > 0) return true;
+    // Check in fund_transactions (transfers from/to)
+    const { count: fundFromCount } = await supabase
+      .from('fund_transactions')
+      .select('id', { count: 'exact', head: true })
+      .or(`from_account_id.eq.${accountId},to_account_id.eq.${accountId}`);
 
-    const fundToQuery = query(
-      collection(db, 'fund_transactions'),
-      where('to.id', '==', accountId)
-    );
-    const fundToSnap = await getDocs(fundToQuery);
+    if (fundFromCount && fundFromCount > 0) return true;
 
-    return fundToSnap.size > 0;
+    return false;
   } catch (error) {
     console.error('Error checking transactions:', error);
     return false;
@@ -81,11 +85,14 @@ const checkAccountHasTransactions = async (accountId: string): Promise<boolean> 
 // ✅ Check if account has any pending balance
 const checkAccountHasBalance = async (accountId: string): Promise<boolean> => {
   try {
-    const accountRef = doc(db, 'bank_accounts', accountId);
-    const accountSnap = await getDoc(accountRef);
-    
-    if (accountSnap.exists()) {
-      const balance = accountSnap.data().balance || 0;
+    const { data } = await supabase
+      .from('bank_accounts')
+      .select('balance, current_balance')
+      .eq('id', accountId)
+      .single();
+
+    if (data) {
+      const balance = data.balance ?? data.current_balance ?? 0;
       return balance > 0;
     }
     return false;
@@ -97,17 +104,18 @@ const checkAccountHasBalance = async (accountId: string): Promise<boolean> => {
 
 const checkDuplicateAccountNumber = async (accountNumber: string, excludeId?: string): Promise<boolean> => {
   try {
-    const q = query(
-      collection(db, 'bank_accounts'),
-      where('accountNumber', '==', accountNumber),
-      where('isActive', '==', true)
-    );
-    const snapshot = await getDocs(q);
-    
+    let query = supabase
+      .from('bank_accounts')
+      .select('id')
+      .eq('account_number', accountNumber)
+      .eq('is_active', true);
+
     if (excludeId) {
-      return snapshot.docs.some(doc => doc.id !== excludeId);
+      query = query.neq('id', excludeId);
     }
-    return snapshot.size > 0;
+
+    const { data } = await query;
+    return !!(data && data.length > 0);
   } catch (error) {
     console.error('Error checking duplicate:', error);
     return false;
@@ -132,25 +140,19 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
   const loadAccounts = useCallback(async () => {
     setLoading(true);
     try {
-      let constraints = [];
-      constraints.push(where('ownerType', '==', ownerType));
-      
+      let query = supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('owner_type', ownerType);
+
       if (ownerType === 'collector' && collectorId) {
-        constraints.push(where('collectorId', '==', collectorId));
+        query = query.eq('collector_id', collectorId);
       }
-      
-      const q = query(
-        collection(db, 'bank_accounts'),
-        ...constraints,
-        orderBy('accountId', 'asc')
-      );
-      
-      const snapshot = await getDocs(q);
-      const accountsData: BankAccount[] = [];
-      snapshot.forEach((doc) => {
-        accountsData.push({ id: doc.id, ...doc.data() } as BankAccount);
-      });
-      setAccounts(accountsData);
+
+      const { data, error } = await query.order('id', { ascending: true });
+
+      if (error) throw error;
+      setAccounts((data || []).map(fromSupabase));
     } catch (error) {
       console.error('Error loading accounts:', error);
       toast.error('অ্যাকাউন্ট লোড করতে ব্যর্থ হয়েছে');
@@ -165,22 +167,41 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       toast.error('এই অ্যাকাউন্ট নম্বর ইতিমধ্যে বিদ্যমান!');
       throw new Error('Duplicate account number');
     }
-    
+
     try {
       const counterName = ownerType === 'somity' ? 'bank_accounts_somity' : 'bank_accounts_collector';
       const accountId = await generateId(counterName);
-      
+      const now = new Date().toISOString();
+
       const newAccount = {
-        ...data,
-        accountId,
-        createdAt: Timestamp.now(),
-        updatedAt: Timestamp.now(),
-        updatedBy: currentUser
+        id: accountId,
+        account_name: data.accountName,
+        account_number: data.accountNumber,
+        bank_name: data.bankName,
+        branch_name: data.branchName || null,
+        account_type: data.accountType,
+        is_active: true,
+        balance: data.balance || data.openingBalance || 0,
+        opening_balance: data.openingBalance || 0,
+        routing_number: data.routingNumber || null,
+        swift_code: data.swiftCode || null,
+        notes: data.notes || null,
+        owner_type: data.ownerType,
+        owner_id: data.ownerId,
+        collector_id: data.collectorId || null,
+        collector_name: data.collectorName || null,
+        collector_member_id: data.collectorMemberId || null,
+        created_at: now,
+        updated_at: now,
+        created_by: currentUser
       };
-      
-      const accountRef = doc(db, 'bank_accounts', accountId);
-      await setDoc(accountRef, newAccount);
-      
+
+      const { error } = await supabase
+        .from('bank_accounts')
+        .insert(newAccount);
+
+      if (error) throw error;
+
       await loadAccounts();
       toast.success(`ব্যাংক অ্যাকাউন্ট যোগ করা হয়েছে! ID: ${accountId}`);
       return accountId;
@@ -203,14 +224,30 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
           }
         }
       }
-      
-      const accountRef = doc(db, 'bank_accounts', accountId);
-      await updateDoc(accountRef, { 
-        ...data, 
-        updatedAt: Timestamp.now(),
-        updatedBy: currentUser
-      });
-      
+
+      const updateData: any = {
+        updated_at: new Date().toISOString(),
+        updated_by: currentUser
+      };
+
+      if (data.accountName !== undefined) updateData.account_name = data.accountName;
+      if (data.accountNumber !== undefined) updateData.account_number = data.accountNumber;
+      if (data.bankName !== undefined) updateData.bank_name = data.bankName;
+      if (data.branchName !== undefined) updateData.branch_name = data.branchName;
+      if (data.accountType !== undefined) updateData.account_type = data.accountType;
+      if (data.routingNumber !== undefined) updateData.routing_number = data.routingNumber;
+      if (data.swiftCode !== undefined) updateData.swift_code = data.swiftCode;
+      if (data.notes !== undefined) updateData.notes = data.notes;
+      if (data.balance !== undefined) updateData.balance = data.balance;
+      if (data.isActive !== undefined) updateData.is_active = data.isActive;
+
+      const { error } = await supabase
+        .from('bank_accounts')
+        .update(updateData)
+        .eq('id', accountId);
+
+      if (error) throw error;
+
       await loadAccounts();
       toast.success('অ্যাকাউন্ট আপডেট করা হয়েছে!');
     } catch (error) {
@@ -224,16 +261,19 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
   const toggleAccountStatus = async (accountId: string) => {
     const account = accounts.find(a => a.accountId === accountId);
     if (!account) return;
-    
+
     try {
-      const accountRef = doc(db, 'bank_accounts', accountId);
-      await updateDoc(accountRef, { 
-        isActive: !account.isActive,
-        updatedAt: Timestamp.now(),
-        updatedBy: currentUser,
-        ...(!account.isActive ? { reactivatedAt: Timestamp.now() } : { deactivatedAt: Timestamp.now() })
-      });
-      
+      const { error } = await supabase
+        .from('bank_accounts')
+        .update({
+          is_active: !account.isActive,
+          updated_at: new Date().toISOString(),
+          updated_by: currentUser
+        })
+        .eq('id', accountId);
+
+      if (error) throw error;
+
       await loadAccounts();
       const newStatus = !account.isActive ? 'activated' : 'deactivated';
       toast.success(`Account ${newStatus} successfully!`);
@@ -251,7 +291,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       toast.error('Account not found');
       return;
     }
-    
+
     // ✅ Check if account has any transactions
     const hasTransactions = await checkAccountHasTransactions(accountId);
     if (hasTransactions) {
@@ -261,7 +301,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       });
       throw new Error('Account has transaction history');
     }
-    
+
     // ✅ Check if account has balance
     const hasBalance = await checkAccountHasBalance(accountId);
     if (hasBalance) {
@@ -271,7 +311,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       });
       throw new Error('Account has remaining balance');
     }
-    
+
     // ✅ Show confirmation dialog
     const confirmed = window.confirm(
       `⚠️ PERMANENT DELETE WARNING!\n\n` +
@@ -282,23 +322,27 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       `All data will be permanently removed.\n\n` +
       `Are you absolutely sure?`
     );
-    
+
     if (!confirmed) return;
-    
+
     // ✅ Double confirmation for safety
     const finalConfirm = window.prompt(
       `Type "DELETE ${account.accountId}" to permanently delete this account:`
     );
-    
+
     if (finalConfirm !== `DELETE ${account.accountId}`) {
       toast.error('Verification failed. Account not deleted.');
       return;
     }
-    
+
     try {
-      const accountRef = doc(db, 'bank_accounts', accountId);
-      await deleteDoc(accountRef); // Hard delete
-      
+      const { error } = await supabase
+        .from('bank_accounts')
+        .delete()
+        .eq('id', accountId);
+
+      if (error) throw error;
+
       await loadAccounts();
       toast.success(`Account "${account.bankName}" permanently deleted!`);
     } catch (error) {
@@ -310,12 +354,14 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
 
   const getAccountById = useCallback(async (accountId: string): Promise<BankAccount | null> => {
     try {
-      const accountRef = doc(db, 'bank_accounts', accountId);
-      const snapshot = await getDoc(accountRef);
-      if (snapshot.exists()) {
-        return { id: snapshot.id, ...snapshot.data() } as BankAccount;
-      }
-      return null;
+      const { data, error } = await supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('id', accountId)
+        .single();
+
+      if (error || !data) return null;
+      return fromSupabase(data);
     } catch (error) {
       console.error('Error fetching account:', error);
       return null;
@@ -326,14 +372,14 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
     loadAccounts();
   }, [loadAccounts]);
 
-  return { 
-    accounts, 
-    loading, 
-    loadAccounts, 
-    addAccount, 
-    updateAccount, 
-    toggleAccountStatus,  // ✅ New
-    permanentDeleteAccount, // ✅ New (replaces old deleteAccount)
+  return {
+    accounts,
+    loading,
+    loadAccounts,
+    addAccount,
+    updateAccount,
+    toggleAccountStatus,
+    permanentDeleteAccount,
     getAccountById
   };
 };

@@ -1,12 +1,6 @@
 // src/modules/financing/services/loanCollectionService.ts
 
-import { 
-  doc, updateDoc, getDoc, 
-  collection, addDoc, query, 
-  where, getDocs, Timestamp, 
-  orderBy
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 
 const getPaidInstallmentCount = (installmentSchedule: any[], paidAmount: number, fallbackInstallmentAmount: number): number => {
   if (paidAmount <= 0) return 0;
@@ -43,166 +37,184 @@ export interface RepaymentData {
 }
 
 export const loanCollectionService = {
-  
+
   /**
    * Collect loan repayment from member
    */
   async collectRepayment(data: RepaymentData): Promise<{ repaymentId: string; success: boolean }> {
     try {
-      const now = Timestamp.now();
-      
+      const now = new Date().toISOString();
+
       // Get loan details
-      const loanRef = doc(db, 'loans', data.loanId);
-      const loanSnap = await getDoc(loanRef);
-      
-      if (!loanSnap.exists()) {
+      const { data: loan, error: loanError } = await supabase
+        .from('loans')
+        .select('*')
+        .eq('id', data.loanId)
+        .single();
+
+      if (loanError || !loan) {
         throw new Error('Loan not found');
       }
-      
-      const loan = loanSnap.data();
-      const currentPaidInstallments = loan.paidInstallments || 0;
-      const totalInstallments = loan.totalInstallments || 0;
+
+      const currentPaidInstallments = loan.paid_installments || loan.paidInstallments || 0;
+      const totalInstallments = loan.duration_months || loan.totalInstallments || 0;
       const currentInstallmentNo = currentPaidInstallments + 1;
-      
+
       // Get current installment details
-      const installmentSchedule = loan.installmentSchedule || [];
+      const installmentSchedule = loan.installment_schedule || loan.installmentSchedule || [];
       const currentInstallment = installmentSchedule[currentInstallmentNo - 1];
-      
-      if (!currentInstallment) {
-        throw new Error('All installments are already paid');
-      }
-      
-      const dueAmount = currentInstallment.amount;
+
+      const dueAmount = currentInstallment?.amount || (loan.installment_amount || 0);
       const isFullPayment = data.amount >= dueAmount;
-      const lateFee = this.calculateLateFee(currentInstallment.dueDate, data.amount);
-      
+      const lateFee = this.calculateLateFee(currentInstallment?.dueDate ? new Date(currentInstallment.dueDate) : new Date(), data.amount);
+
+      const repaymentId = `REP-${Date.now()}`;
+
       // Create repayment record
       const repaymentData = {
-        loanId: data.loanId,
-        memberId: data.memberId,
-        installmentNo: currentInstallmentNo,
-        dueDate: currentInstallment.dueDate,
-        dueAmount,
-        paidAmount: data.amount,
-        paidDate: now.toDate(),
-        lateFee,
-        paymentType: data.paymentType,
-        collectionStatus: data.collectionStatus,
-        collectorId: data.collectorId || null,
-        collectorName: data.collectorName || null,
-        bankName: data.bankName || null,
-        bankReference: data.bankReference || null,
-        referenceNo: data.referenceNo || null,
-        collectedBy: data.collectedBy || null,
-        collectedByName: data.collectedByName || null,
-        status: isFullPayment ? 'paid' : 'partial',
-        createdAt: now.toDate(),
+        id: repaymentId,
+        loan_id: data.loanId,
+        member_id: data.memberId,
+        installment_number: currentInstallmentNo,
+        amount: data.amount,
+        principal_portion: data.amount, // Simplified
+        interest_portion: 0,
+        paid_at: now,
+        receipt_number: data.referenceNo || `REC-${Date.now()}`,
+        collector_id: data.collectorId || null,
+        status: isFullPayment ? 'completed' : 'pending',
+        notes: data.referenceNo || null,
+        created_at: now,
+        updated_at: now,
+        created_by: data.collectedBy || data.collectorId || 'system'
       };
-      
-      // Add to repayments collection
-      const repaymentRef = await addDoc(collection(db, 'loan_repayments'), repaymentData);
-      
+
+      const { error: insertError } = await supabase
+        .from('loan_repayments')
+        .insert(repaymentData);
+
+      if (insertError) throw insertError;
+
       // Calculate new totals
-      const newPaidAmount = (loan.paidAmount || 0) + data.amount;
+      const currentPaidAmount = Number(loan.total_repaid || loan.paidAmount || 0);
+      const newPaidAmount = currentPaidAmount + data.amount;
+      const totalPayable = Number(loan.total_payable || 0);
       const newPaidInstallments = getPaidInstallmentCount(installmentSchedule, newPaidAmount, dueAmount);
       const newRemainingInstallments = Math.max(0, totalInstallments - newPaidInstallments);
-      const newDueAmount = loan.totalPayable - newPaidAmount;
-      const nextDueDate = installmentSchedule[newPaidInstallments]?.dueDate || null;
-      
+      const newOutstandingAmount = Math.max(0, totalPayable - newPaidAmount);
+
       // Update loan document
       const updateData: any = {
-        paidAmount: newPaidAmount,
-        dueAmount: newDueAmount,
-        paidInstallments: newPaidInstallments,
-        remainingInstallments: newRemainingInstallments,
-        nextDueDate,
-        updatedAt: now.toDate(),
+        total_repaid: newPaidAmount,
+        outstanding_amount: newOutstandingAmount,
+        status: newPaidAmount >= totalPayable ? 'completed' : 'active',
+        updated_at: now
       };
-      
-      // Update status if completed
-      if (newPaidAmount >= loan.totalPayable) {
-        updateData.status = 'completed';
-        updateData.completedAt = now.toDate();
-      } else {
-        updateData.status = 'active';
-      }
-      
-      await updateDoc(loanRef, updateData);
-      
-      return { repaymentId: repaymentRef.id, success: true };
-      
+
+      const { error: updateError } = await supabase
+        .from('loans')
+        .update(updateData)
+        .eq('id', data.loanId);
+
+      if (updateError) throw updateError;
+
+      return { repaymentId, success: true };
+
     } catch (error) {
       console.error('Error collecting repayment:', error);
       throw error;
     }
   },
-  
+
   /**
    * Calculate late fee based on due date
    */
   calculateLateFee(dueDate: Date, paidAmount: number): number {
     const today = new Date();
     if (today <= dueDate) return 0;
-    
+
     const daysLate = Math.ceil((today.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
-    // Example: 2% of due amount if more than 30 days late
     if (daysLate > 30) {
       return Math.round(paidAmount * 0.02);
     }
     return 0;
   },
-  
+
   /**
    * Get repayment history for a loan
    */
   async getRepaymentHistory(loanId: string): Promise<any[]> {
     try {
-      const q = query(
-        collection(db, 'loan_repayments'),
-        where('loanId', '==', loanId),
-        orderBy('installmentNo', 'asc')
-      );
-      const snapshot = await getDocs(q);
-      return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const { data, error } = await supabase
+        .from('loan_repayments')
+        .select('*')
+        .eq('loan_id', loanId)
+        .order('installment_number', { ascending: true });
+
+      if (error) throw error;
+      return (data || []).map(d => ({
+        id: d.id,
+        loanId: d.loan_id,
+        memberId: d.member_id,
+        installmentNo: d.installment_number,
+        paidAmount: d.amount,
+        paidDate: new Date(d.paid_at),
+        referenceNo: d.receipt_number,
+        status: d.status,
+        ...d
+      }));
     } catch (error) {
       console.error('Error getting repayment history:', error);
       return [];
     }
   },
-  
+
   /**
    * Get all pending collections (for Cashier Dashboard)
    */
   async getPendingCollections(): Promise<any[]> {
     try {
-      const q = query(
-        collection(db, 'loan_repayments'),
-        where('collectionStatus', '==', 'collected'),
-        orderBy('createdAt', 'desc')
-      );
-      const snapshot = await getDocs(q);
-      return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const { data, error } = await supabase
+        .from('loan_repayments')
+        .select('*')
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      return (data || []).map(d => ({
+        id: d.id,
+        loanId: d.loan_id,
+        memberId: d.member_id,
+        amount: d.amount,
+        collectionStatus: d.status === 'completed' ? 'deposited' : 'collected',
+        createdAt: new Date(d.created_at),
+        ...d
+      }));
     } catch (error) {
       console.error('Error getting pending collections:', error);
       return [];
     }
   },
-  
+
   /**
    * Deposit collected money to bank (Cashier action)
    */
   async depositToBank(repaymentId: string, bankName: string, bankReference: string): Promise<void> {
     try {
-      const repaymentRef = doc(db, 'loan_repayments', repaymentId);
-      await updateDoc(repaymentRef, {
-        collectionStatus: 'deposited',
-        bankName,
-        bankReference,
-        depositedAt: new Date(),
-      });
+      const { error } = await supabase
+        .from('loan_repayments')
+        .update({
+          status: 'completed',
+          notes: `Bank: ${bankName}, Ref: ${bankReference}`,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', repaymentId);
+
+      if (error) throw error;
     } catch (error) {
       console.error('Error depositing to bank:', error);
       throw error;
     }
   },
 };
+

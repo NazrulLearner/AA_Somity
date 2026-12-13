@@ -10,11 +10,12 @@ import { EmptyNote, Pill, SelfCard, TableWrap, Td, Th } from '../SelfUi';
 interface Props {
   data: MemberProfileFullData;
   claims: FeeClaim[];
+  onSubmitClaim?: () => void;
   onWithdraw?: (claimId: string) => void;
   onResubmit?: (claimId: string) => void;
 }
 
-const SelfFeesTab: React.FC<Props> = ({ data, claims, onWithdraw, onResubmit }) => {
+const SelfFeesTab: React.FC<Props> = ({ data, claims, onSubmitClaim, onWithdraw, onResubmit }) => {
   const byMonth = useMemo(() => {
     const m: Record<string, FeeClaim[]> = {};
     for (const c of claims) {
@@ -37,7 +38,7 @@ const SelfFeesTab: React.FC<Props> = ({ data, claims, onWithdraw, onResubmit }) 
         title="Paid but didn't get receipt?"
         subtitle="If you paid via bKash, Nagad, bank transfer, or cash to collector and haven't received a receipt, submit a claim."
         right={
-          <button className="min-h-[44px] rounded-xl bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800">
+          <button onClick={onSubmitClaim} className="min-h-[44px] rounded-xl bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800">
             Submit New Claim
           </button>
         }
@@ -76,14 +77,14 @@ const SelfFeesTab: React.FC<Props> = ({ data, claims, onWithdraw, onResubmit }) 
                   </Td>
                   <Td right bold>{formatCurrency(c.totalAmount)}</Td>
                   <Td>
-                    <p className="text-xs font-medium">{c.paymentMethod}</p>
+                    <p className="text-xs font-medium">{c.method}</p>
                     <p className="font-mono text-[10px] text-gray-400">{c.transactionRef || '—'}</p>
                   </Td>
                   <Td><Pill cls={CLAIM_STATUS_UI[c.status].cls}>{CLAIM_STATUS_UI[c.status].label}</Pill></Td>
-                  <Td muted>{c.notes || '—'}</Td>
+                  <Td muted>{c.note || '—'}</Td>
                   <Td>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      {c.status === 'under_review' && onWithdraw && (
+                      {c.status === 'pending' && onWithdraw && (
                         <button
                           onClick={() => handleWithdraw(c.claimId)}
                           aria-label="Withdraw claim"

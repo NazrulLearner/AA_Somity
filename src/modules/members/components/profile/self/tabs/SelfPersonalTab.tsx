@@ -4,13 +4,12 @@
 // • Verification ও System Metadata card এখানে দেখানো হয় না
 // • Membership/Financial fields system-managed — এগুলো শুধু দেখানো হয়, edit হয় না
 import React, { useEffect, useState } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
 import {
   User, Phone, Mail, Users, Pencil, CreditCard, Heart, Briefcase,
   MapPin, Calendar, ShieldCheck, IdCard, Home, Banknote, CheckCircle,
   Save, X, Lock, Clock,
 } from 'lucide-react';
-import { collections } from '../../../../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../../../../services/supabase/client';
 import type { MemberProfileFullData } from '../../../../types/profile';
 import { formatDateBD, formatDateTimeBD } from '../../helpers';
 import { memberService } from '../../../../services/memberService';
@@ -259,12 +258,25 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
   useEffect(() => {
     const uid = p.updatedBy;
     if (!uid || uid === 'system') return;
-    getDoc(doc(collections.users(), uid))
-      .then((snap) => {
-        const u: any = snap.exists() ? snap.data() : null;
-        setEditedByName(u?.fullName || u?.firstName || '');
-      })
-      .catch(() => setEditedByName(''));
+    const fetchName = async () => {
+      try {
+        // `users` has no name columns; resolve the editor's display name via
+        // `members` (members.user_id -> users.id) using the canonical 3 name fields.
+        const { data } = await supabase
+          .from('members')
+          .select('first_name, middle_name, last_name')
+          .eq('user_id', uid)
+          .maybeSingle();
+        if (data) {
+          setEditedByName([data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' '));
+        } else {
+          setEditedByName('');
+        }
+      } catch {
+        setEditedByName('');
+      }
+    };
+    fetchName();
   }, [p.updatedBy]);
 
   const set = (patch: Partial<EditState>) => setDraft((d) => ({ ...d, ...patch }));
@@ -333,7 +345,7 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
           sameAsPresent: draft.sameAsPresent === 'yes',
         },
       };
-      await memberService.updateMember(data.memberId, updateData, user?.uid || 'system');
+      await memberService.updateMember(data.memberId, updateData);
       setEditing(false);
       setMessage({ ok: true, text: '✅ আপনার তথ্য Firestore-এ আপডেট হয়েছে।' });
       onSaved?.();

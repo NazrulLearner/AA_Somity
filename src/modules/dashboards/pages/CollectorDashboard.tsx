@@ -3,10 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
-import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
-import { 
-  Wallet, TrendingUp, TrendingDown, 
+import { supabase } from '../../../services/supabase/client';
+import {
+  Wallet, TrendingUp, TrendingDown,
   DollarSign, Clock, CheckCircle,
   Banknote, CreditCard, Smartphone, Landmark,
   RefreshCw, AlertCircle
@@ -78,7 +77,7 @@ const CollectorDashboard: React.FC = () => {
   const [dateRange, setDateRange] = useState<'today' | 'week' | 'month' | 'all'>('month');
   const [refreshing, setRefreshing] = useState(false);
 
-  const collectorId = currentMember?.memberId || userData?.memberId || user?.uid;
+  const collectorId = currentMember?.memberId || userData?.memberId || user?.id;
 
   useEffect(() => {
     if (collectorId) {
@@ -88,13 +87,13 @@ const CollectorDashboard: React.FC = () => {
 
   const loadDashboardData = async () => {
     if (!collectorId) return;
-    
+
     setLoading(true);
     try {
       // Get date filter
       const now = new Date();
       let startDate: Date | null = null;
-      
+
       switch (dateRange) {
         case 'today':
           startDate = new Date(now.setHours(0, 0, 0, 0));
@@ -113,15 +112,21 @@ const CollectorDashboard: React.FC = () => {
       }
 
       // Query contributions where collector is this collector
-      const contributionsRef = collection(db, 'contributions');
-      let q = query(
-        contributionsRef,
-        where('collectorId', '==', collectorId),
-        orderBy('createdAt', 'desc')
-      );
-      
-      const snapshot = await getDocs(q);
-      
+      let query = supabase
+        .from('contributions')
+        .select('*')
+        .eq('collector_id', collectorId)
+        .order('created_at', { ascending: false });
+
+      if (startDate) {
+        query = query.gte('created_at', startDate.toISOString());
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+
+      const snapshot = data || [];
+
       let allRecords: CollectionRecord[] = [];
       let totalCollected = 0;
       let totalDeposited = 0;
@@ -133,44 +138,40 @@ const CollectorDashboard: React.FC = () => {
         rocket: { count: 0, amount: 0 },
         other: { count: 0, amount: 0 }
       };
-      
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        const createdAt = data.createdAt?.toDate?.() || new Date(data.createdAt);
-        
-        // Apply date filter
-        if (startDate && createdAt < startDate) return;
-        
-        const amount = data.feeAmount || 0;
-        const collectionStatus = data.collectionStatus || 'collected';
-        const paymentType = data.payType || 'cash';
-        
+
+      snapshot.forEach(data => {
+        const createdAt = new Date(data.created_at);
+
+        const amount = Number(data.amount) || 0;
+        const collectionStatus = data.status || 'collected';
+        const paymentType = data.type || 'cash';
+
         const record: CollectionRecord = {
-          id: doc.id,
-          receiptId: data.receiptId,
-          memberName: data.memberName,
-          memberId: data.memberId,
+          id: data.id,
+          receiptId: data.receipt_number,
+          memberName: data.member_name || 'N/A',
+          memberId: data.member_id,
           amount,
           paymentType,
           collectionStatus,
           createdAt,
-          bankName: data.bankName,
-          bankReference: data.bankReference,
-          referenceNo: data.referenceNo,
-          remarks: data.remarks,
-          collectedAt: data.collectedAt?.toDate?.() || createdAt,
-          depositedAt: data.depositedAt?.toDate?.()
+          // bankName: data.bankName, // Need to map these correctly from database if available
+          // bankReference: data.bankReference,
+          referenceNo: data.reference_number,
+          remarks: data.notes,
+          collectedAt: createdAt,
+          depositedAt: data.deposited_at ? new Date(data.deposited_at) : undefined
         };
-        
+
         allRecords.push(record);
         totalCollected += amount;
-        
+
         if (collectionStatus === 'deposited') {
           totalDeposited += amount;
         }
-        
+
         // Update method stats
-        const method = paymentType as keyof PaymentMethodStats;
+        const method = (paymentType as keyof PaymentMethodStats);
         if (methodStats[method]) {
           methodStats[method].count++;
           methodStats[method].amount += amount;
@@ -179,25 +180,25 @@ const CollectorDashboard: React.FC = () => {
           methodStats.other.amount += amount;
         }
       });
-      
+
       const totalInHand = totalCollected - totalDeposited;
-      const pendingDeposit = allRecords.filter(r => r.collectionStatus === 'collected').length;
-      
+      const pendingDepositCount = allRecords.filter(r => r.collectionStatus === 'collected').length;
+
       setStats({
         totalCollected,
         totalDeposited,
         totalInHand,
-        pendingDeposit,
+        pendingDeposit: pendingDepositCount,
         collectionCount: allRecords.length,
         depositCount: allRecords.filter(r => r.collectionStatus === 'deposited').length,
         avgCollectionAmount: allRecords.length > 0 ? totalCollected / allRecords.length : 0
       });
-      
+
       setPaymentMethodStats(methodStats);
       setCollectedRecords(allRecords.filter(r => r.collectionStatus === 'collected'));
       setDepositedRecords(allRecords.filter(r => r.collectionStatus === 'deposited'));
       setPendingRecords(allRecords.filter(r => r.collectionStatus === 'collected'));
-      
+
     } catch (error) {
       console.error('Error loading dashboard data:', error);
       toast.error('ড্যাশবোর্ড ডাটা লোড করতে সমস্যা হয়েছে');
@@ -206,6 +207,7 @@ const CollectorDashboard: React.FC = () => {
       setRefreshing(false);
     }
   };
+
 
   const handleRefresh = () => {
     setRefreshing(true);

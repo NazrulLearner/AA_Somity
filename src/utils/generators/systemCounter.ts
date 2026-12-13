@@ -1,9 +1,8 @@
-// src/utils/generators/systemCounter.ts (UPDATE - Add transactions counter)
+// src/utils/generators/systemCounter.ts (Supabase version)
 
-import { runTransaction, doc, Timestamp, getDoc } from 'firebase/firestore';
-import { db } from '../../services/firebase/firebase';
+import { supabase } from '../../services/supabase/client';
 
-export type CounterName = 
+export type CounterName =
   | 'bank_accounts_somity'
   | 'bank_accounts_collector'
   | 'members'
@@ -11,7 +10,7 @@ export type CounterName =
   | 'loan_applications'
   | 'contributions'
   | 'receipts'
-  | 'transactions'           // 🆕 NEW
+  | 'transactions'
   | 'investments'
   | 'businesses';
 
@@ -29,11 +28,15 @@ export const COUNTER_CONFIGS: Record<CounterName, CounterConfig> = {
   loan_applications: { prefix: 'APP', padLength: 5, separator: '_' },
   contributions: { prefix: 'CTRB', padLength: 6, separator: '_' },
   receipts: { prefix: 'RCPT', padLength: 6, separator: '_' },
-  transactions: { prefix: 'TRX', padLength: 8, separator: '_' },  // 🆕 NEW
+  transactions: { prefix: 'TRX', padLength: 8, separator: '_' },
   investments: { prefix: 'INV', padLength: 4, separator: '_' },
   businesses: { prefix: 'BSN', padLength: 4, separator: '_' }
 };
 
+/**
+ * Generates a unique system ID using Supabase atomic RPC `increment_counter`.
+ * Falls back to timestamp+random on error.
+ */
 export const generateId = async (
   counterName: CounterName,
   customPrefix?: string,
@@ -43,29 +46,25 @@ export const generateId = async (
   const prefix = customPrefix || config.prefix;
   const padLength = customPadLength || config.padLength;
   const separator = config.separator || '_';
-  
-  const counterRef = doc(db, 'system_counters', counterName);
-  
+
   try {
-    let newCount = 1;
-    
-    await runTransaction(db, async (transaction) => {
-      const counterDoc = await transaction.get(counterRef);
-      const currentCount = counterDoc.exists() ? (counterDoc.data().count || 0) : 0;
-      newCount = currentCount + 1;
-      
-      transaction.set(counterRef, {
-        count: newCount,
-        updatedAt: Timestamp.now(),
-        lastGenerated: `${prefix}${separator}${String(newCount).padStart(padLength, '0')}`
-      });
+    // Use atomic PostgreSQL RPC to avoid race conditions
+    const { data, error } = await supabase.rpc('increment_counter', {
+      counter_name: counterName,
+      prefix_val: prefix,
+      pad_len: padLength,
+      sep_val: separator
     });
-    
-    return `${prefix}${separator}${String(newCount).padStart(padLength, '0')}`;
+
+    if (error || !data) {
+      throw error || new Error('No data returned from increment_counter');
+    }
+
+    return data; // Returns formatted ID like "MBR_0001"
   } catch (error) {
     console.error(`Error generating ID for ${counterName}:`, error);
     const timestamp = Date.now();
-    const random = Math.random().toString(36).substr(2, 4);
+    const random = Math.random().toString(36).substring(2, 6);
     return `${prefix}${separator}${timestamp}_${random}`;
   }
 };
@@ -74,22 +73,29 @@ export const resetCounter = async (
   counterName: CounterName,
   newCount: number = 0
 ): Promise<void> => {
-  const counterRef = doc(db, 'system_counters', counterName);
-  await runTransaction(db, async (transaction) => {
-    transaction.set(counterRef, {
-      count: newCount,
-      updatedAt: Timestamp.now(),
-      resetAt: Timestamp.now(),
-      resetBy: 'admin'
-    });
-  });
+  try {
+    await supabase
+      .from('system_counters')
+      .upsert({
+        id: counterName,
+        count: newCount,
+        updated_at: new Date().toISOString()
+      });
+  } catch (error) {
+    console.error('Error resetting counter:', error);
+  }
 };
 
 export const getCurrentCount = async (counterName: CounterName): Promise<number> => {
   try {
-    const counterRef = doc(db, 'system_counters', counterName);
-    const snapshot = await getDoc(counterRef);
-    return snapshot.exists() ? (snapshot.data().count || 0) : 0;
+    const { data, error } = await supabase
+      .from('system_counters')
+      .select('count')
+      .eq('id', counterName)
+      .single();
+
+    if (error) return 0;
+    return data?.count || 0;
   } catch (error) {
     console.error('Error getting counter:', error);
     return 0;

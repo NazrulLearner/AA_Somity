@@ -22,7 +22,12 @@ const FinanceDashboard: React.FC = () => {
     totalAccounts: 0,
     todayCollection: 0,
     todayDeposit: 0,
-    todayDisbursement: 0
+    todayDisbursement: 0,
+    todayBankIn: 0,
+    todayBankOut: 0,
+    todayCashIn: 0,
+    todayCashOut: 0,
+    todayCount: 0
   });
   const [recentTransactions, setRecentTransactions] = useState<any[]>([]);
 
@@ -46,7 +51,12 @@ const FinanceDashboard: React.FC = () => {
         totalAccounts: banks.length,
         todayCollection: todayStats.totalCollection,
         todayDeposit: todayStats.totalDeposit,
-        todayDisbursement: todayStats.totalDisbursement
+        todayDisbursement: todayStats.totalDisbursement,
+        todayBankIn: todayStats.todayBankIn,
+        todayBankOut: todayStats.todayBankOut,
+        todayCashIn: todayStats.todayCashIn,
+        todayCashOut: todayStats.todayCashOut,
+        todayCount: todayStats.totalCount
       });
       setRecentTransactions(transactions);
     } catch (error) {
@@ -103,7 +113,9 @@ const FinanceDashboard: React.FC = () => {
               <div>
                 <p className="text-sm text-gray-500">হাতে নগদ</p>
                 <p className="text-2xl font-bold text-blue-600">{formatAmount(stats.totalCashInHand)}</p>
-                <p className="text-xs text-gray-400 mt-1">ক্যাশিয়ারের কাছে</p>
+                <p className="text-xs text-gray-400 mt-1">
+                  আজ: <span className="text-green-600 font-medium">+{formatAmount(stats.todayCashIn)}</span> / <span className="text-red-600 font-medium">−{formatAmount(stats.todayCashOut)}</span>
+                </p>
               </div>
               <div className="p-3 bg-blue-100 rounded-xl">
                 <Wallet className="h-6 w-6 text-blue-600" />
@@ -114,11 +126,12 @@ const FinanceDashboard: React.FC = () => {
           <div className="bg-white rounded-xl shadow-sm border p-5 hover:shadow-md transition-shadow">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-gray-500">আজকের সংগ্রহ</p>
-                <p className="text-2xl font-bold text-purple-600">{formatAmount(stats.todayCollection)}</p>
+                <p className="text-sm text-gray-500">আজ ব্যাংক জমা (ইন)</p>
+                <p className="text-2xl font-bold text-green-600">+{formatAmount(stats.todayBankIn)}</p>
+                <p className="text-xs text-gray-400 mt-1">আজ মোট {stats.todayCount} টি লেনদেন</p>
               </div>
-              <div className="p-3 bg-purple-100 rounded-xl">
-                <TrendingUp className="h-6 w-6 text-purple-600" />
+              <div className="p-3 bg-green-100 rounded-xl">
+                <TrendingUp className="h-6 w-6 text-green-600" />
               </div>
             </div>
           </div>
@@ -126,8 +139,9 @@ const FinanceDashboard: React.FC = () => {
           <div className="bg-white rounded-xl shadow-sm border p-5 hover:shadow-md transition-shadow">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-gray-500">আজকের বিতরণ</p>
-                <p className="text-2xl font-bold text-red-600">{formatAmount(stats.todayDisbursement)}</p>
+                <p className="text-sm text-gray-500">আজ ব্যাংক থেকে (আউট)</p>
+                <p className="text-2xl font-bold text-red-600">−{formatAmount(stats.todayBankOut)}</p>
+                <p className="text-xs text-gray-400 mt-1">সব লেনদেনের ভিত্তি</p>
               </div>
               <div className="p-3 bg-red-100 rounded-xl">
                 <TrendingDown className="h-6 w-6 text-red-600" />
@@ -174,8 +188,9 @@ const FinanceDashboard: React.FC = () => {
               <thead className="bg-gray-50 border-b">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ট্রানজেকশন আইডি</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ধরন</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">থেকে</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">থেকে</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">যে</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">পরিমাণ</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">তারিখ</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">স্ট্যাটাস</th>
@@ -188,6 +203,11 @@ const FinanceDashboard: React.FC = () => {
                       <span className="font-mono text-sm">{tx.transactionId}</span>
                     </td>
                     <td className="px-6 py-4">
+                      <span className="px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs capitalize">
+                        {tx.type || 'transfer'}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
                       <span className="text-sm capitalize">{tx.from?.type}</span>
                       <p className="text-xs text-gray-500">{tx.from?.name}</p>
                     </td>
@@ -196,7 +216,12 @@ const FinanceDashboard: React.FC = () => {
                       <p className="text-xs text-gray-500">{tx.to?.name}</p>
                     </td>
                     <td className="px-6 py-4">
-                      <span className="font-semibold text-green-600">{formatAmount(tx.amount)}</span>
+                      {(() => {
+                        const isBankIn = tx.to?.type === 'bank';
+                        const color = isBankIn ? 'text-green-600' : 'text-red-600';
+                        const sign = isBankIn ? '+' : '−';
+                        return <span className={`font-semibold ${color}`}>{sign}{formatAmount(tx.amount)}</span>;
+                      })()}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500">
                       {new Date(tx.createdAt).toLocaleDateString('bn-BD')}

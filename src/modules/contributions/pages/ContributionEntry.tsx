@@ -1,8 +1,7 @@
 // src/modules/contributions/pages/ContributionEntry.tsx
 
-import { getDoc } from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
 import React, { useState, useEffect, useMemo } from 'react';
+import { supabase } from '../../../services/supabase/client';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Save, X, Loader2, Hash, FileText, UserCheck, Calendar } from 'lucide-react';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -215,7 +214,18 @@ const ContributionEntry: React.FC = () => {
     try {
       const membersData = await memberService.getSimpleMembers();
       // Fee = shares x amount per share (same rule as claims and dues)
-      const perShare = Number((await getDoc(collections.somitySettings())).data()?.fee?.amountPerShare);
+      const { data: settingsData, error: settingsError } = await supabase
+        .from('somity_settings')
+        .select('fee')
+        .eq('id', 'config')
+        .single();
+
+      if (settingsError || !settingsData) {
+        toast.error('Settings not found.');
+        return;
+      }
+
+      const perShare = Number(settingsData.fee?.amountPerShare);
       if (!perShare) toast.error('Set the fee per share in Settings first.');
       setMembers((membersData as SimpleMember[]).map(m => ({ ...m, monthlyFee: (m.shareCount || 1) * (perShare || 0) })));
     } catch (error) {

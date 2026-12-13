@@ -1,18 +1,13 @@
 // src/modules/contributions/services/claimService.ts
 //
-// ✅ REAL (Firestore). Collection: `fee_claims` — doc ID = claimId (যেমন CL-2026-001)
-//    counter: `counters/feeClaims-<year>` (runTransaction এ sequential claimId)
-//
+// ✅ REAL (Supabase). Table: `fee_claims` — claim_id = claimId (যেমন CL-2026-001)
+//    counter: `system_counters` with counter_name = 'feeClaims-<year>' (sequential claimId)
 // • বকেয়া/পরিশোধিত মাস -> memberDueService.getMemberFeeStatus() (Contribution Entry এর হিসাবের সাথে হুবহু এক)
-// • approve -> feesService.addFeePayment(toFeePaymentRequest(claim)) → receipt/bank-transaction/financials সব auto
+// • approve -> contributionService.addFeePayment(toFeePaymentRequest(claim)) → receipt/bank-transaction/financials সব auto
 // • proof ছবি এখনো Storage এ যায় না (proofName শুধু নাম) — পরে Storage যোগ করুন
-// ⚠️ Firestore rules: firestore.rules.snippet.txt দেখুন (member নিজের claim 'pending' দিয়ে create; approve শুধু admin)
+// ⚠️ RLS: Supabase policies for fee_claims (member নিজের claim 'pending' দিয়ে create; approve শুধু admin)
 
-import {
-  collection, doc, getDoc, getDocs, query, runTransaction, setDoc, updateDoc, where,
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import { MONTHS, MONTHS_BN, parseFiscalYearStart } from '../../../utils/calculations/contributionCalculator';
 import type { FeePaymentRequest } from '../../../types';
 import type {
@@ -20,29 +15,53 @@ import type {
 } from '../types/claims';
 import { monthKey, shiftMonth } from '../utils/claimHelpers';
 import { memberDueService } from './memberDueService';
-import { feesService } from './contributionService';
+import { contributionService } from './contributionService';
 
-const claimsCol = () => collections.feeClaims();
-const claimDoc = (claimId: string) => collections.feeClaim(claimId);
-
-/** Firestore undefined সহ্য করে না */
+/** Supabase undefined সহ্য করে না */
 const clean = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 const byNewest = (a: FeeClaim, b: FeeClaim) => b.createdAt.localeCompare(a.createdAt);
 
-const readClaims = async (constraints: Parameters<typeof where>[0][] = [], values: unknown[] = []): Promise<FeeClaim[]> => {
-  const q = constraints.length
-    ? query(claimsCol(), ...constraints.map((f, i) => where(f, '==', values[i])))
-    : query(claimsCol());
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => d.data() as FeeClaim);
+const readClaims = async (constraints: { column: string; value: unknown }[] = []): Promise<FeeClaim[]> => {
+  let query = supabase.from('fee_claims').select('*');
+  for (const { column, value } of constraints) {
+    query = query.eq(column, value);
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data || []).map(mapFeeClaim);
 };
+
+const mapFeeClaim = (data: any): FeeClaim => ({
+  id: data.id,
+  claimId: data.claim_id,
+  memberId: data.member_id,
+  memberName: data.member_name,
+  months: data.months,
+  totalAmount: data.total_amount,
+  method: data.method,
+  transactionRef: data.transaction_ref,
+  proofName: data.proof_name,
+  collectorName: data.collector_name,
+  collectorConfirmed: data.collector_confirmed,
+  collectorConfirmedBy: data.collector_confirmed_by,
+  collectorConfirmedAt: data.collector_confirmed_at,
+  paymentDate: data.payment_date,
+  note: data.note,
+  status: data.status,
+  receiptId: data.receipt_id,
+  reviewedBy: data.reviewed_by,
+  reviewedAt: data.reviewed_at,
+  rejectReason: data.reject_reason,
+  createdAt: data.created_at,
+  createdBy: data.created_by,
+});
 
 /** Somity র ফি শুরুর মাস (Contribution Entry এর মতো) */
 const getSomityStart = async () => {
   try {
-    const snap = await getDoc(collections.somitySettings());
-    const data: any = snap.exists() ? snap.data() : null;
-    return parseFiscalYearStart(data?.financial?.fiscalYearStart || 'July-2021');
+    const { data } = await supabase.from('somity_settings').select('financial').single();
+    const fiscalYearStart = data?.financial?.fiscalYearStart || 'July-2021';
+    return parseFiscalYearStart(fiscalYearStart);
   } catch {
     return parseFiscalYearStart('July-2021');
   }
@@ -50,14 +69,12 @@ const getSomityStart = async () => {
 
 const nextClaimId = async (): Promise<string> => {
   const year = new Date().getFullYear();
-  const ref = doc(db, 'counters', `feeClaims-${year}`);
-  const n = await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    const next = (snap.exists() ? (snap.data().value as number) : 0) + 1;
-    tx.set(ref, { value: next });
-    return next;
-  });
-  return `CL-${year}-${String(n).padStart(3, '0')}`;
+  const counterName = `feeClaims-${year}`;
+
+  const { data, error } = await supabase.rpc('increment_counter', { counter_name: counterName });
+  if (error) throw error;
+
+  return `CL-${year}-${String(data).padStart(3, '0')}`;
 };
 
 type YM = { month: string; year: number };
@@ -67,25 +84,24 @@ const keyOf = (m: YM) => monthKey(m.year, monthIdx(m.month));
 
 export const claimService = {
   async getMemberFeeInfo(memberId: string): Promise<{ memberName: string; monthlyFee: number }> {
-    const [snap, monthlyFee] = await Promise.all([
-      getDoc(collections.member(memberId)),
+    const [{ data: memberData }, monthlyFee] = await Promise.all([
+      supabase.from('members').select('first_name, middle_name, last_name').eq('id', memberId).maybeSingle(),
       memberDueService.getMemberMonthlyFee(memberId),
     ]);
-    const data: any = snap.exists() ? snap.data() : null;
-    return { memberName: data?.fullName || '', monthlyFee };
+    const memberName = memberData ? [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ') : '';
+    return { memberName, monthlyFee };
   },
 
   async listMemberClaims(memberId: string): Promise<FeeClaim[]> {
-    return (await readClaims(['memberId'], [memberId])).sort(byNewest);
+    return (await readClaims([{ column: 'member_id', value: memberId }])).sort(byNewest);
   },
 
   /** Admin/staff view — সব member */
   async listClaims(filter: ClaimListFilter = {}): Promise<FeeClaim[]> {
-    const constraints: Parameters<typeof where>[0][] = [];
-    const values: unknown[] = [];
-    if (filter.status) { constraints.push('status'); values.push(filter.status); }
-    if (filter.collectorName) { constraints.push('collectorName'); values.push(filter.collectorName); }
-    const list = constraints.length ? await readClaims(constraints, values) : await readClaims();
+    const constraints: { column: string; value: unknown }[] = [];
+    if (filter.status) { constraints.push({ column: 'status', value: filter.status }); }
+    if (filter.collectorName) { constraints.push({ column: 'collector_name', value: filter.collectorName }); }
+    const list = constraints.length ? await readClaims(constraints) : await readClaims();
     return list.sort(byNewest);
   },
 
@@ -99,7 +115,7 @@ export const claimService = {
     const { startMonth, startYear } = await getSomityStart();
     const [status, claims] = await Promise.all([
       memberDueService.getMemberFeeStatus(memberId, startMonth, startYear),
-      readClaims(['memberId'], [memberId]),
+      readClaims([{ column: 'member_id', value: memberId }]),
     ]);
     const fee = monthlyFee ?? status.monthlyFee;
 
@@ -127,7 +143,7 @@ export const claimService = {
     const { startMonth, startYear } = await getSomityStart();
     const [status, claims] = await Promise.all([
       memberDueService.getMemberFeeStatus(memberId, startMonth, startYear),
-      readClaims(['memberId'], [memberId]),
+      readClaims([{ column: 'member_id', value: memberId }]),
     ]);
     const fee = monthlyFee ?? status.monthlyFee;
 
@@ -157,7 +173,7 @@ export const claimService = {
   },
 
   async submitClaim(input: NewFeeClaimInput): Promise<FeeClaim> {
-    const existing = await readClaims(['memberId'], [input.memberId]);
+    const existing = await readClaims([{ column: 'member_id', value: input.memberId }]);
     const clash = existing.some(
       (c) => c.status === 'pending' && c.months.some((m) => input.months.some((n) => n.month === m.month && n.year === m.year)),
     );
@@ -165,17 +181,56 @@ export const claimService = {
 
     const claimId = await nextClaimId();
     const claim: FeeClaim = { ...input, id: claimId, claimId, status: 'pending', createdAt: new Date().toISOString() };
-    await setDoc(claimDoc(claimId), clean(claim));
+
+    const { error } = await supabase
+      .from('fee_claims')
+      .insert(clean({
+        id: claim.id,
+        claim_id: claim.claimId,
+        member_id: claim.memberId,
+        member_name: claim.memberName,
+        months: claim.months,
+        total_amount: claim.totalAmount,
+        method: claim.method,
+        transaction_ref: claim.transactionRef,
+        proof_name: claim.proofName,
+        collector_name: claim.collectorName,
+        collector_confirmed: claim.collectorConfirmed,
+        collector_confirmed_by: claim.collectorConfirmedBy,
+        collector_confirmed_at: claim.collectorConfirmedAt,
+        note: claim.note,
+        status: claim.status,
+        receipt_id: claim.receiptId,
+        reviewed_by: claim.reviewedBy,
+        reviewed_at: claim.reviewedAt,
+        reject_reason: claim.rejectReason,
+        created_at: claim.createdAt,
+        created_by: claim.createdBy,
+      }));
+
+    if (error) throw error;
     return claim;
   },
 
   /** শুধু pending থাকলে member নিজে প্রত্যাহার করতে পারবে */
   async cancelClaim(claimId: string, memberId: string): Promise<void> {
-    const snap = await getDoc(claimDoc(claimId));
-    const c = snap.exists() ? (snap.data() as FeeClaim) : null;
-    if (!c || c.memberId !== memberId) throw new Error('Claim not found.');
+    const { data, error } = await supabase
+      .from('fee_claims')
+      .select('*')
+      .eq('claim_id', claimId)
+      .single();
+
+    if (error || !data) throw new Error('Claim not found.');
+    const c = mapFeeClaim(data);
+    if (c.memberId !== memberId) throw new Error('Claim not found.');
     if (c.status !== 'pending') throw new Error('This claim is already reviewed and cannot be cancelled.');
-    await updateDoc(claimDoc(claimId), { status: 'cancelled' });
+
+    const { error: updateError } = await supabase
+      .from('fee_claims')
+      .update({ status: 'cancelled' })
+      .eq('claim_id', claimId);
+
+    if (updateError) throw updateError;
   },
 
   /**
@@ -187,9 +242,15 @@ export const claimService = {
     reviewerName: string,
     reviewer?: { id?: string; memberId?: string },
   ): Promise<FeeClaim> {
-    const snap = await getDoc(claimDoc(claimId));
-    const c = snap.exists() ? (snap.data() as FeeClaim) : null;
-    if (!c || c.status !== 'pending') throw new Error('This claim is no longer pending.');
+    const { data, error } = await supabase
+      .from('fee_claims')
+      .select('*')
+      .eq('claim_id', claimId)
+      .single();
+
+    if (error || !data) throw new Error('This claim is no longer pending.');
+    const c = mapFeeClaim(data);
+    if (c.status !== 'pending') throw new Error('This claim is no longer pending.');
 
     // Self-approval প্রতিরোধ: reviewer নিজেই claim-er member হলে (কেউ না হোক) approve করা যাবে না
     if (reviewer?.memberId && reviewer.memberId === c.memberId) {
@@ -197,8 +258,8 @@ export const claimService = {
     }
 
     // Same receipt/transaction ID format as Contribution Entry (from Settings → Collection)
-    const settingsSnap = await getDoc(collections.somitySettings());
-    const cfg: any = settingsSnap.exists() ? settingsSnap.data()?.collection : undefined;
+    const { data: settingsData } = await supabase.from('somity_settings').select('collection').single();
+    const cfg = settingsData?.collection;
 
     // Amount is typed by the client, so verify it against Settings
     const fee = await memberDueService.getMemberMonthlyFee(c.memberId);
@@ -212,7 +273,7 @@ export const claimService = {
     const collector = cfg?.collectorSettings?.collectors?.find(
       (x: any) => x.memberName?.trim().toLowerCase() === name?.toLowerCase());
 
-    const res = await feesService.addFeePayment({
+    const res = await contributionService.addFeePayment({
       ...toFeePaymentRequest(c),
       receiptPrefix: cfg?.receiptPrefix || 'RCPT-',
       receiptFooter: cfg?.receiptFooter || '',
@@ -225,17 +286,36 @@ export const claimService = {
     });
 
     const patch = { status: 'approved' as const, receiptId: res.receiptId, reviewedBy: reviewerName, reviewedAt: new Date().toISOString() };
-    await updateDoc(claimDoc(claimId), patch);
+
+    const { error: updateError } = await supabase
+      .from('fee_claims')
+      .update(patch)
+      .eq('claim_id', claimId);
+
+    if (updateError) throw updateError;
     return { ...c, ...patch };
   },
 
   async rejectClaim(claimId: string, reason: string, reviewerName: string): Promise<FeeClaim> {
     if (!reason.trim()) throw new Error('Enter a rejection reason.');
-    const snap = await getDoc(claimDoc(claimId));
-    const c = snap.exists() ? (snap.data() as FeeClaim) : null;
-    if (!c || c.status !== 'pending') throw new Error('This claim is no longer pending.');
+    const { data, error } = await supabase
+      .from('fee_claims')
+      .select('*')
+      .eq('claim_id', claimId)
+      .single();
+
+    if (error || !data) throw new Error('This claim is no longer pending.');
+    const c = mapFeeClaim(data);
+    if (c.status !== 'pending') throw new Error('This claim is no longer pending.');
+
     const patch = { status: 'rejected' as const, rejectReason: reason.trim(), reviewedBy: reviewerName, reviewedAt: new Date().toISOString() };
-    await updateDoc(claimDoc(claimId), patch);
+
+    const { error: updateError } = await supabase
+      .from('fee_claims')
+      .update(patch)
+      .eq('claim_id', claimId);
+
+    if (updateError) throw updateError;
     return { ...c, ...patch };
   },
 
@@ -257,21 +337,38 @@ export const claimService = {
   },
 
   async confirmCashReceived(claimId: string, collectorName: string): Promise<FeeClaim> {
-    const snap = await getDoc(claimDoc(claimId));
-    const c = snap.exists() ? (snap.data() as FeeClaim) : null;
-    if (!c || c.status !== 'pending') throw new Error('This claim is no longer pending.');
+    const { data, error } = await supabase
+      .from('fee_claims')
+      .select('*')
+      .eq('claim_id', claimId)
+      .single();
+
+    if (error || !data) throw new Error('This claim is no longer pending.');
+    const c = mapFeeClaim(data);
+    if (c.status !== 'pending') throw new Error('This claim is no longer pending.');
     if (c.method !== 'cash') throw new Error('Only cash claims can be confirmed.');
-    const patch = { collectorConfirmed: true, collectorConfirmedBy: collectorName, collectorConfirmedAt: new Date().toISOString() };
-    await updateDoc(claimDoc(claimId), patch);
+
+    const patch = {
+      collectorConfirmed: true,
+      collectorConfirmedBy: collectorName,
+      collectorConfirmedAt: new Date().toISOString()
+    };
+
+    const { error: updateError } = await supabase
+      .from('fee_claims')
+      .update(patch)
+      .eq('claim_id', claimId);
+
+    if (updateError) throw updateError;
     return { ...c, ...patch };
   },
 };
 
-/** Approve এর সময় existing feesService.addFeePayment() এর input বানায়। */
+/** Approve এর সময় existing contributionService.addFeePayment() এর input বানায়। */
 export const toFeePaymentRequest = (c: FeeClaim): FeePaymentRequest => ({
   memberId: c.memberId,
   memberName: c.memberName,
-  months: c.months as FeePaymentRequest['months'], // month নাম literal union — claim এ string হিসেবে সংরক্ষিত
+  months: c.months as FeePaymentRequest['months'],
   totalAmount: c.totalAmount,
   paymentType: c.method as FeePaymentRequest['paymentType'],
   paymentDate: c.paymentDate,

@@ -1,7 +1,5 @@
 // src/types/bankTransactions.ts
 
-import { Timestamp } from 'firebase/firestore';
-
 // ============================================
 // 🎯 TRANSACTION TYPES
 // ============================================
@@ -116,7 +114,7 @@ export interface BankTransaction {
   // 💳 PAYMENT METHOD
   paymentMethod: PaymentMethod;
   paymentReference?: string;
-  paymentDate: Date | Timestamp;
+  paymentDate: Date | string;
   
   // 🤝 HANDLER
   handlerType: HandlerType;
@@ -139,7 +137,7 @@ export interface BankTransaction {
   // 🏦 DEPOSIT INFO
   depositReference?: string;
   depositBankAccountId?: string;
-  depositDate?: Date | Timestamp;
+  depositDate?: Date | string;
   depositedBy?: string;
   
   // 📝 METADATA
@@ -150,13 +148,13 @@ export interface BankTransaction {
   // 👤 AUDIT
   createdBy: string;
   createdByName: string;
-  createdAt: Date | Timestamp;
+  createdAt: Date | string;
   updatedBy?: string;
-  updatedAt?: Date | Timestamp;
+  updatedAt?: Date | string;
   
   // 🔄 RECONCILIATION
   isReconciled: boolean;
-  reconciledAt?: Date | Timestamp;
+  reconciledAt?: Date | string;
   reconciledBy?: string;
   bankStatementRef?: string;
 }

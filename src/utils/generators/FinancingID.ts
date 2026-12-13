@@ -1,12 +1,11 @@
-// src/utils/loanID.ts
-import { collection, query, where, getDocs, Timestamp } from 'firebase/firestore';
-import { db } from '../../services/firebase/firebase';
+// src/utils/generators/FinancingID.ts
+import { supabase } from '../../services/supabase/client';
 import type { LoanType } from '../../types';
 
 // Loan Type Code Mapping
 const LOAN_TYPE_CODES: Record<LoanType, string> = {
   murabaha: 'MR',
-  musharaka: 'MS', 
+  musharaka: 'MS',
   salam: 'SL',
   qardHasanah: 'QH',
   istisna: 'IS',
@@ -27,10 +26,10 @@ export class LoanIDGenerator {
       const year = now.getFullYear().toString().slice(-2);
       const month = (now.getMonth() + 1).toString().padStart(2, '0');
       const day = now.getDate().toString().padStart(2, '0');
-      
+
       const typeCode = LOAN_TYPE_CODES[loanType];
       const serial = await this.getDailySerial(loanType, now);
-      
+
       return `${typeCode}${year}${month}${day}${serial}`;
     } catch (error) {
       console.error('Error generating loan ID:', error);
@@ -39,15 +38,15 @@ export class LoanIDGenerator {
   }
 
   // Generate application ID: AP{YY}{MM}{DD}{RRRR}
-  static async generateApplicationId(): Promise<string> {
+  static async generateApplicationId(loanType?: LoanType): Promise<string> {
     try {
       const now = new Date();
       const year = now.getFullYear().toString().slice(-2);
       const month = (now.getMonth() + 1).toString().padStart(2, '0');
       const day = now.getDate().toString().padStart(2, '0');
-      
-      const serial = await this.getApplicationDailySerial();
-      
+
+      const serial = await this.getApplicationDailySerial(loanType);
+
       return `${APP_PREFIX}${year}${month}${day}${serial.toString().padStart(4, '0')}`;
     } catch (error) {
       console.error('Error generating application ID:', error);
@@ -60,22 +59,19 @@ export class LoanIDGenerator {
     try {
       const startOfDay = new Date(date);
       startOfDay.setHours(0, 0, 0, 0);
-      
+
       const endOfDay = new Date(date);
       endOfDay.setHours(23, 59, 59, 999);
 
-      // Note: collection path should be somity/{somityId}/loans
-      // For now using root loans collection
-      const q = query(
-        collection(db, 'loans'),
-        where('loanType', '==', loanType),
-        where('createdAt', '>=', Timestamp.fromDate(startOfDay)),
-        where('createdAt', '<=', Timestamp.fromDate(endOfDay))
-      );
+      const { count } = await supabase
+        .from('loans')
+        .select('*', { count: 'exact', head: true })
+        .eq('loan_type', loanType)
+        .gte('created_at', startOfDay.toISOString())
+        .lte('created_at', endOfDay.toISOString());
 
-      const querySnapshot = await getDocs(q);
-      const serial = (querySnapshot.size + 1).toString().padStart(2, '0');
-      
+      const serial = ((count || 0) + 1).toString().padStart(2, '0');
+
       return serial;
     } catch (error) {
       console.error('Error getting daily serial:', error);
@@ -84,24 +80,27 @@ export class LoanIDGenerator {
   }
 
   // Get daily serial for applications
-  private static async getApplicationDailySerial(): Promise<number> {
+  private static async getApplicationDailySerial(loanType?: LoanType): Promise<number> {
     try {
       const now = new Date();
       const startOfDay = new Date(now);
       startOfDay.setHours(0, 0, 0, 0);
-      
+
       const endOfDay = new Date(now);
       endOfDay.setHours(23, 59, 59, 999);
 
-      // Query from loanApplications collection
-      const q = query(
-        collection(db, 'loanApplications'),
-        where('createdAt', '>=', Timestamp.fromDate(startOfDay)),
-        where('createdAt', '<=', Timestamp.fromDate(endOfDay))
-      );
+      let query = supabase
+        .from('loan_applications')
+        .select('*', { count: 'exact', head: true })
+        .gte('created_at', startOfDay.toISOString())
+        .lte('created_at', endOfDay.toISOString());
 
-      const querySnapshot = await getDocs(q);
-      return querySnapshot.size + 1;
+      if (loanType) {
+        query = query.eq('loan_type', loanType);
+      }
+
+      const { count } = await query;
+      return (count || 0) + 1;
     } catch (error) {
       console.error('Error getting application daily serial:', error);
       return 1;
@@ -148,7 +147,7 @@ export class LoanIDGenerator {
   static getLoanTypeFromCode(typeCode: string): string {
     const typeMap: Record<string, string> = {
       'QH': 'Qard Hasanah',
-      'MR': 'Murabaha', 
+      'MR': 'Murabaha',
       'SL': 'Salam',
       'MD': 'Mudaraba',
       'IS': 'Istisna',
@@ -157,7 +156,7 @@ export class LoanIDGenerator {
       'TW': 'Tawarruq',
       'KF': 'Kafalah'
     };
-    
+
     return typeMap[typeCode] || 'Unknown';
   }
 }
@@ -166,6 +165,6 @@ export const generateLoanId = async (loanType: LoanType): Promise<string> => {
   return await LoanIDGenerator.generateLoanId(loanType);
 };
 
-export const generateApplicationId = async (): Promise<string> => {
-  return await LoanIDGenerator.generateApplicationId();
+export const generateApplicationId = async (loanType?: LoanType): Promise<string> => {
+  return await LoanIDGenerator.generateApplicationId(loanType);
 };

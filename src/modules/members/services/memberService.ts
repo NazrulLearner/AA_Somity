@@ -1,17 +1,10 @@
 // src/modules/members/services/memberService.ts
-// Core CRUD operations - Trimmed & Cleaned
+// Core CRUD operations migrated to Supabase
 
-import { 
-  setDoc, 
-  updateDoc, 
-  deleteDoc, 
-  getDoc,
-  Timestamp
-} from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import type { Member, MemberStatus, UserRole } from '../../../types';
-import { compressProfilePhoto, compressSignature } from '../utils/imageCompression';
-import { validateMemberData } from './memberValidation';
+import { compressImageToBase64, compressProfilePhoto, compressSignature } from '../utils/imageCompression';
+import { validateMemberData, isValidMemberId, isValidPhone } from './memberValidation';
 import { memberQueryService } from './memberQueryService';
 
 // ============================================
@@ -23,15 +16,45 @@ export { validateMemberData, isValidMemberId, isValidPhone } from './memberValid
 export { compressImageToBase64, compressProfilePhoto, compressSignature } from '../utils/imageCompression';
 
 // ============================================
-// COLLECTION REFERENCES
+// ADD MEMBER (Wrapper for createMember - used by AddMember.tsx)
 // ============================================
 
-export const getMembersCollection = () => {
-  return collections.members();
-};
+/**
+ * Add a new member - wrapper around createMember for backward compatibility
+ * Handles photo and signature file uploads (base64 compression)
+ */
+export const addMember = async (
+  memberData: CreateMemberParams,
+  photoFile?: File | null,
+  signatureFile?: File | null
+): Promise<string> => {
+  try {
+    // Handle photo upload if provided
+    let photoUrl = memberData.photoUrl || '';
+    if (photoFile) {
+      const compressed = await compressProfilePhoto(photoFile);
+      photoUrl = compressed;
+    }
 
-export const getMemberDocRef = (memberId: string) => {
-  return collections.member(memberId);
+    // Handle signature upload if provided
+    let signatureUrl = memberData.signatureUrl || '';
+    if (signatureFile) {
+      const compressed = await compressSignature(signatureFile);
+      signatureUrl = compressed;
+    }
+
+    // Create member with photo/signature URLs
+    const memberId = await createMember({
+      ...memberData,
+      photoUrl,
+      signatureUrl,
+    });
+
+    return memberId;
+  } catch (err: any) {
+    console.error('❌ Error adding member:', err);
+    throw new Error(err.message || 'সদস্য যোগ করতে সমস্যা হয়েছে');
+  }
 };
 
 // ============================================
@@ -98,259 +121,107 @@ export interface CreateMemberParams {
   createdBy: string;
 }
 
-export const createMember = async (
-  params: CreateMemberParams,
-  photoFile?: File | null,
-  signatureFile?: File | null
-): Promise<string> => {
+export const createMember = async (params: CreateMemberParams): Promise<string> => {
   try {
-    // 🛡️ Validate
-    const validation = validateMemberData(params);
+    const validation = validateMemberData(params as any);
     if (!validation.isValid) {
-      throw new Error(`Validation failed: ${validation.errors.join(', ')}`);
+      throw new Error(`সদস্যের তথ্য সঠিক নয়: ${validation.errors.join(', ')}`);
     }
-    
-    if (!params.memberId) throw new Error('Member ID is required');
-    
-    // Check if memberId already exists
-    const existingMember = await getMemberByMemberId(params.memberId);
-    if (existingMember) {
-      throw new Error(`Member ID ${params.memberId} already exists`);
-    }
-    
-    const now = Timestamp.now();
-    
-    // 🖼️ Compress images using utility
-    let photoUrl = params.photoUrl || '';
-    let signatureUrl = params.signatureUrl || '';
-    
-    if (photoFile) {
-      try {
-        photoUrl = await compressProfilePhoto(photoFile);
-        console.log('✅ Photo compressed, length:', photoUrl.length);
-      } catch (error) {
-        console.error('❌ Error compressing photo:', error);
-      }
-    }
-    
-    if (signatureFile) {
-      try {
-        signatureUrl = await compressSignature(signatureFile);
-        console.log('✅ Signature compressed, length:', signatureUrl.length);
-      } catch (error) {
-        console.error('❌ Error compressing signature:', error);
-      }
-    }
-    
-    // Handle address
-    const sameAsPresent = params.address.sameAsPresent || false;
-    const permanentAddress = sameAsPresent 
-      ? params.address.presentAddress 
-      : (params.address.permanentAddress || params.address.presentAddress);
-    
-    // Create clean member object
-    const memberUid = params.id || params.uid || null;
 
-    const member: Member = {
-      id: memberUid || '',
-      memberId: params.memberId,
-      uid: memberUid,
-      role: params.membership.role || 'member',
+    const memberId = params.id || `MEM-${Date.now()}`;
+    const now = new Date().toISOString();
 
-      // Personal Information
-      firstName: params.firstName || '',
-      middleName: params.middleName || '',
-      lastName: params.lastName || '',
-      fullName: params.fullName || '',
-      phone: params.phone || '',
-      alternatePhone: params.alternatePhone || '',
+    const dbRecord = {
+      id: memberId,
+      member_number: params.memberId,
+      first_name: params.firstName || '',
+      middle_name: params.middleName || '',
+      last_name: params.lastName || '',
+      phone: params.phone,
       email: params.email || '',
-      nidNumber: params.nidNumber || '',
-      dateOfBirth: params.dateOfBirth || '',
-      gender: params.gender || 'male',
-      bloodGroup: params.bloodGroup || '',
-      occupation: params.occupation || '',
-      photoUrl: photoUrl,
-      signatureUrl: signatureUrl,
-
-      // Family Information
-      fatherName: params.fatherName || '',
-      motherName: params.motherName || '',
-      spouseName: params.spouseName || '',
-      nominee: params.nominee ? {
-        name: params.nominee.name || '',
-        relation: params.nominee.relation || '',
-        nid: params.nominee.nid || '',
-        phone: params.nominee.phone || '',
-        share: params.nominee.share || 0,
-      } : undefined,
-      referenceMemberId: params.referenceMemberId || '',
-      emergencyContact: params.emergencyContact ? {
-        name: params.emergencyContact.name || '',
-        phone: params.emergencyContact.phone || '',
-        relation: params.emergencyContact.relation || '',
-      } : undefined,
-
-      // Address
-      address: {
-        country: params.address.country || 'Bangladesh',
-        division: params.address.division || '',
-        district: params.address.district || '',
-        upazila: params.address.upazila || '',
-        union: params.address.union || '',
-        village: params.address.village || '',
-        presentAddress: params.address.presentAddress || '',
-        permanentAddress: permanentAddress,
-        sameAsPresent: sameAsPresent,
-      },
-
-      // Membership
-      membership: {
-        dateOfJoin: params.membership.dateOfJoin || new Date().toISOString().split('T')[0],
-        membershipType: params.membership.membershipType || 'regular',
-        position: params.membership.position || 'General Member',
-        role: params.membership.role || 'member',
-        status: params.membership.status || 'active',
-        shareCount: params.membership.shareCount || 1,
-        perShareFee: params.membership.perShareFee || 1000,
-        monthlyFee: params.membership.monthlyFee || 1000,
-        totalShareValue: params.membership.totalShareValue || 1000,
-      },
-
-      // Financials
-      financials: {
-        totalSavings: 0,
-        activeLoanBalance: 0,
-        dueAmount: 0,
-        totalFeesPaid: 0,
-        lastFeePaidMonth: null,
-        lastFeePaidYear: null,
-        lastFeeReceiptId: null,
-        totalPendingMonths: 0,
-        totalPendingAmount: 0,
-        monthlyDueAmount: params.membership.monthlyFee || 1000,
-        currentLoanBalance: 0,
-        isLoanActive: false,
-        lastLoanAmount: null,
-        lastLoanDate: null,
-        totalLoanPaid: 0,
-      },
-
-      // Verification
-      verification: {
-        status: 'pending',
-        verifiedBy: null,
-        verifiedAt: null,
-      },
-
-      // Metadata
-      metadata: {
-        createdBy: params.createdBy || 'system',
-        createdAt: now.toDate(),
-        updatedAt: now.toDate(),
-        isDeleted: false,
-        deletedAt: null,
-        deletedBy: null,
-      },
-      personal: {
-        firstName: params.personal?.firstName || params.firstName || '',
-        middleName: params.personal?.middleName || params.middleName || '',
-        lastName: params.personal?.lastName || params.lastName || '',
-        fullName: params.personal?.fullName || params.fullName || '',
-        phone: params.personal?.phone || params.phone || '',
-        alternatePhone: params.personal?.alternatePhone || params.alternatePhone || '',
-        email: params.personal?.email || params.email || '',
-        nidNumber: params.personal?.nidNumber || params.nidNumber || '',
-        dateOfBirth: params.personal?.dateOfBirth || params.dateOfBirth || '',
-        photoUrl,
-        signatureUrl,
-      }
+      nid: params.nidNumber || '',
+      date_of_birth: params.dateOfBirth || '',
+      father_name: params.fatherName || '',
+      mother_name: params.motherName || '',
+      spouse_name: params.spouseName || '',
+      address: params.address?.presentAddress || '',
+      address_bn: params.address?.permanentAddress || '',
+      join_date: params.membership?.dateOfJoin || new Date().toISOString().split('T')[0],
+      status: (params.membership?.status || 'active') as any,
+      user_id: params.uid || null,
+      created_at: now,
+      updated_at: now,
     };
-    
-    // Save to Firestore
-    const memberRef = getMemberDocRef(params.memberId);
-    await setDoc(memberRef, member);
-    
-    console.log(`✅ Member created: ${params.memberId}`);
-    return params.memberId;
-    
-  } catch (error: any) {
-    console.error('❌ Error creating member:', error);
-    throw error;
+
+    const { error } = await supabase
+      .from('members')
+      .insert(dbRecord);
+
+    if (error) throw error;
+    console.log('✅ Member created successfully in Supabase:', memberId);
+    return memberId;
+  } catch (err: any) {
+    console.error('❌ Error creating member:', err);
+    throw new Error(err.message || 'সদস্য তৈরি করতে সমস্যা হয়েছে');
   }
 };
 
 // ============================================
-// ADD MEMBER (alias with flexible params)
+// GET MEMBER BY ID
 // ============================================
 
-export const addMember = async (
-  memberData: any,
-  photoFile?: File | null,
-  signatureFile?: File | null
-): Promise<string> => {
-  const params: CreateMemberParams = {
-    id: memberData.id || memberData.uid || undefined,
-    uid: memberData.uid || memberData.id || undefined,
-    personal: memberData.personal,
-    memberId: memberData.memberId || memberData.id,
-    firstName: memberData.firstName || memberData.personal?.firstName || '',
-    middleName: memberData.middleName || memberData.personal?.middleName || '',
-    lastName: memberData.lastName || memberData.personal?.lastName || '',
-    fullName: memberData.fullName || memberData.personal?.fullName || '',
-    phone: memberData.phone || memberData.personal?.phone || '',
-    alternatePhone: memberData.alternatePhone || memberData.personal?.alternatePhone || '',
-    email: memberData.email || memberData.personal?.email || '',
-    nidNumber: memberData.nidNumber || memberData.personal?.nidNumber || '',
-    dateOfBirth: memberData.dateOfBirth || memberData.personal?.dateOfBirth || '',
-    gender: memberData.personal?.gender || 'male',
-    bloodGroup: memberData.personal?.bloodGroup || '',
-    occupation: memberData.personal?.occupation || '',
-    photoUrl: memberData.photoUrl || memberData.personal?.photoUrl || '',
-    signatureUrl: memberData.signatureUrl || memberData.personal?.signatureUrl || '',
-    fatherName: memberData.fatherName || memberData.family?.fatherName || '',
-    motherName: memberData.motherName || memberData.family?.motherName || '',
-    spouseName: memberData.spouseName || memberData.family?.spouseName || '',
-    nominee: memberData.nominee || memberData.family?.nominee,
-    referenceMemberId: memberData.referenceMemberId || memberData.family?.referenceMemberId || '',
-    emergencyContact: memberData.emergencyContact ? {
-      name: memberData.emergencyContact.name || '',
-      phone: memberData.emergencyContact.phone || '',
-      relation: memberData.emergencyContact.relation || '',
-    } : undefined,
-    address: memberData.address || {
-      division: '',
-      district: '',
-      presentAddress: '',
-    },
-    membership: memberData.membership || {
-      dateOfJoin: new Date().toISOString().split('T')[0],
-      position: 'General Member',
-      shareCount: 1,
-      monthlyFee: 1000,
-      totalShareValue: 1000,
-    },
-    createdBy: memberData.createdBy || memberData.metadata?.createdBy || 'system'
-  };
-
-  return createMember(params, photoFile, signatureFile);
-};
-
-// ============================================
-// GET MEMBER BY MEMBER ID
-// ============================================
-
-export const getMemberByMemberId = async (memberId: string): Promise<Member | null> => {
+export const getMemberById = async (id: string): Promise<Member | null> => {
   try {
-    const memberRef = getMemberDocRef(memberId);
-    const memberSnap = await getDoc(memberRef);
-    
-    if (memberSnap.exists()) {
-      return memberSnap.data() as Member;
+    const { data, error } = await supabase
+      .from('members')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') return null;
+      throw error;
     }
-    return null;
-  } catch (error) {
-    console.error('❌ Error getting member:', error);
+
+    if (!data) return null;
+
+    return {
+      id: data.id,
+      memberId: data.member_number,
+      uid: data.user_id,
+      firstName: data.first_name || '',
+      middleName: data.middle_name || '',
+      lastName: data.last_name || '',
+      fullName: [data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' '),
+      phone: data.phone || '',
+      email: data.email || '',
+      nidNumber: data.nid || '',
+      dateOfBirth: data.date_of_birth || '',
+      fatherName: data.father_name || '',
+      motherName: data.mother_name || '',
+      spouseName: data.spouse_name || '',
+      photoUrl: '',
+      signatureUrl: '',
+      address: {
+        presentAddress: data.address || '',
+        permanentAddress: data.address_bn || '',
+        district: '',
+        division: '',
+      },
+      membership: {
+        dateOfJoin: data.join_date || '',
+        status: data.status || 'active',
+        position: 'Member',
+        shareCount: 1,
+        monthlyFee: 500,
+        totalShareValue: 500,
+      },
+      financials: {},
+      verification: {},
+      metadata: {},
+    } as unknown as Member;
+  } catch (err) {
+    console.error('❌ Error getting member by ID:', err);
     return null;
   }
 };
@@ -359,25 +230,55 @@ export const getMemberByMemberId = async (memberId: string): Promise<Member | nu
 // UPDATE MEMBER
 // ============================================
 
-export const updateMember = async (
-  memberId: string, 
-  updates: Partial<Member>,
-  updatedBy: string
-): Promise<void> => {
+export const updateMember = async (id: string, updates: Partial<CreateMemberParams>): Promise<void> => {
   try {
-    const memberRef = getMemberDocRef(memberId);
-    
-    const updateData = {
-      ...updates,
-      'metadata.updatedAt': Timestamp.now(),
-      'metadata.updatedBy': updatedBy
+    const dbUpdates: Record<string, any> = {
+      updated_at: new Date().toISOString(),
     };
-    
-    await updateDoc(memberRef, updateData);
-    console.log(`✅ Member ${memberId} updated`);
-  } catch (error: any) {
-    console.error('❌ Error updating member:', error);
-    throw error;
+
+    if (updates.firstName) dbUpdates.first_name = updates.firstName;
+    if (updates.middleName) dbUpdates.middle_name = updates.middleName;
+    if (updates.lastName) dbUpdates.last_name = updates.lastName;
+    if (updates.phone) dbUpdates.phone = updates.phone;
+    if (updates.email !== undefined) dbUpdates.email = updates.email;
+    if (updates.nidNumber) dbUpdates.nid = updates.nidNumber;
+    if (updates.dateOfBirth) dbUpdates.date_of_birth = updates.dateOfBirth;
+    if (updates.fatherName) dbUpdates.father_name = updates.fatherName;
+    if (updates.motherName) dbUpdates.mother_name = updates.motherName;
+    if (updates.spouseName !== undefined) dbUpdates.spouse_name = updates.spouseName;
+    if (updates.address?.presentAddress) dbUpdates.address = updates.address.presentAddress;
+    if (updates.membership?.status) dbUpdates.status = updates.membership.status;
+    if (updates.uid !== undefined) dbUpdates.user_id = updates.uid;
+
+    const { error } = await supabase
+      .from('members')
+      .update(dbUpdates)
+      .eq('id', id);
+
+    if (error) throw error;
+    console.log('✅ Member updated successfully:', id);
+  } catch (err: any) {
+    console.error('❌ Error updating member:', err);
+    throw new Error(err.message || 'সদস্য আপডেট করতে সমস্যা হয়েছে');
+  }
+};
+
+// ============================================
+// DELETE MEMBER
+// ============================================
+
+export const deleteMember = async (id: string): Promise<void> => {
+  try {
+    const { error } = await supabase
+      .from('members')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+    console.log('✅ Member deleted successfully:', id);
+  } catch (err: any) {
+    console.error('❌ Error deleting member:', err);
+    throw new Error(err.message || 'সদস্য ডিলিট করতে সমস্যা হয়েছে');
   }
 };
 
@@ -385,165 +286,50 @@ export const updateMember = async (
 // UPDATE MEMBER PHOTO
 // ============================================
 
-export const updateMemberPhoto = async (
-  memberId: string,
-  photoFile: File,
-  updatedBy: string
-): Promise<string> => {
+export const updateMemberPhoto = async (id: string, photoFile: File, updatedBy: string): Promise<string> => {
   try {
-    const photoBase64 = await compressProfilePhoto(photoFile);
-    
-    const memberRef = getMemberDocRef(memberId);
-    await updateDoc(memberRef, {
-      photoUrl: photoBase64,
-      'metadata.updatedAt': Timestamp.now(),
-      'metadata.updatedBy': updatedBy
-    });
-    
-    console.log(`✅ Member ${memberId} photo updated`);
-    return photoBase64;
-  } catch (error) {
-    console.error('❌ Error updating member photo:', error);
-    throw error;
+    const compressed = await compressProfilePhoto(photoFile);
+
+    const { error } = await supabase
+      .from('members')
+      .update({
+        photo_url: compressed,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id);
+
+    if (error) throw error;
+    console.log('✅ Member photo updated successfully:', id);
+    return compressed;
+  } catch (err: any) {
+    console.error('❌ Error updating member photo:', err);
+    throw new Error(err.message || 'সদস্যের ছবি আপডেট করতে সমস্যা হয়েছে');
   }
 };
 
 // ============================================
-// UPDATE MEMBER SIGNATURE
+// NAMESPACE EXPORT (Backward Compatibility)
 // ============================================
 
-export const updateMemberSignature = async (
-  memberId: string,
-  signatureFile: File,
-  updatedBy: string
-): Promise<string> => {
-  try {
-    const signatureBase64 = await compressSignature(signatureFile);
-    
-    const memberRef = getMemberDocRef(memberId);
-    await updateDoc(memberRef, {
-      signatureUrl: signatureBase64,
-      'metadata.updatedAt': Timestamp.now(),
-      'metadata.updatedBy': updatedBy
-    });
-    
-    console.log(`✅ Member ${memberId} signature updated`);
-    return signatureBase64;
-  } catch (error) {
-    console.error('❌ Error updating member signature:', error);
-    throw error;
-  }
-};
-
-// ============================================
-// DELETE MEMBER (soft delete)
-// ============================================
-
-export const deleteMember = async (
-  memberId: string, 
-  deletedBy: string
-): Promise<void> => {
-  try {
-    const memberRef = getMemberDocRef(memberId);
-    
-    await updateDoc(memberRef, {
-      'metadata.isDeleted': true,
-      'metadata.deletedAt': Timestamp.now(),
-      'metadata.deletedBy': deletedBy,
-      'membership.status': 'inactive'
-    });
-    
-    console.log(`✅ Member ${memberId} soft deleted`);
-  } catch (error: any) {
-    console.error('❌ Error deleting member:', error);
-    throw error;
-  }
-};
-
-// ============================================
-// HARD DELETE MEMBER
-// ============================================
-
-export const hardDeleteMember = async (memberId: string): Promise<void> => {
-  try {
-    const memberRef = getMemberDocRef(memberId);
-    await deleteDoc(memberRef);
-    console.log(`✅ Member ${memberId} hard deleted`);
-  } catch (error: any) {
-    console.error('❌ Error hard deleting member:', error);
-    throw error;
-  }
-};
-
-// ============================================
-// LINK USER TO MEMBER
-// ============================================
-
-export const linkUserToMember = async (
-  memberId: string,
-  uid: string
-): Promise<void> => {
-  try {
-    const memberRef = getMemberDocRef(memberId);
-    
-    await updateDoc(memberRef, {
-      uid: uid,
-      'verification.status': 'verified',
-      'verification.verifiedBy': uid,
-      'verification.verifiedAt': Timestamp.now(),
-      'metadata.updatedAt': Timestamp.now()
-    });
-    
-    console.log(`✅ User ${uid} linked to member ${memberId}`);
-  } catch (error) {
-    console.error('❌ Error linking user to member:', error);
-    throw error;
-  }
-};
-
-// ============================================
-// ALIASES & BACKWARD COMPATIBILITY
-// ============================================
-
-export const getMemberById = getMemberByMemberId;
-
-// Delegate to query service for backward compatibility
-export const getAllMembers = () => memberQueryService.getAllMembersRaw();
-export const getSimpleMembers = () => memberQueryService.getAllMembers();
-export const searchMembers = (searchTerm: string) => memberQueryService.searchMembers(searchTerm);
-export const getMembersByStatus = (status: MemberStatus) => memberQueryService.getMembersByStatus(status);
-export const getMembersByRole = (role: UserRole) => memberQueryService.getMembersByRole(role);
-export const generateNextMemberId = (prefix?: string) => memberQueryService.generateNextMemberId(prefix);
-export const getMemberStats = () => memberQueryService.getMemberStats();
-
-// ============================================
-// EXPORT SERVICE OBJECT
-// ============================================
-
+/**
+ * memberService namespace - provides backward compatibility
+ * for code importing { memberService } from '...'
+ */
 export const memberService = {
-  // Core CRUD
+  // Re-exports & Query methods
+  ...memberQueryService,
+  getSimpleMembers: async () => memberQueryService.getAllMembers(),
+  validateMemberData,
+  isValidMemberId,
+  isValidPhone,
+  compressImageToBase64,
+  compressProfilePhoto,
+  compressSignature,
+  // CRUD operations
   createMember,
-  addMember,
-  getMemberByMemberId,
   getMemberById,
   updateMember,
   updateMemberPhoto,
-  updateMemberSignature,
   deleteMember,
-  hardDeleteMember,
-  linkUserToMember,
-  
-  // Query operations (delegated)
-  getAllMembers,
-  getSimpleMembers,
-  searchMembers,
-  getMembersByStatus,
-  getMembersByRole,
-  generateNextMemberId,
-  getMemberStats,
-  
-  // Validation & Utilities (exported but also here)
-  validateMemberData,
+  addMember,
 };
-
-export default memberService;

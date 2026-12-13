@@ -2,8 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useNavigate, Link } from 'react-router-dom';
-import { getDoc } from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import { Eye, EyeOff, Loader2, UserCircle, Mail, ShieldCheck } from 'lucide-react';
 
 // ─── Shared sub-components ───────────────────────────────────────
@@ -145,12 +144,17 @@ const Login: React.FC = () => {
   const searchMemberIds = async (searchText: string) => {
     setIsSearchingMember(true);
     try {
-      const memberSnap = await getDoc(collections.member(searchText));
-      if (memberSnap.exists()) {
-        const data = memberSnap.data();
+      const { data: memberData } = await supabase
+        .from('members')
+        .select('member_number, first_name, middle_name, last_name')
+        .eq('member_number', searchText)
+        .single();
+
+      if (memberData) {
+        const computedName = [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ');
         setMemberIdSuggestions([{
-          memberId: data.memberId || memberSnap.id,
-          name: data.fullName || data.name || '',
+          memberId: memberData.member_number,
+          name: computedName,
         }]);
         setShowMemberSuggestions(true);
       } else {
@@ -196,18 +200,21 @@ const Login: React.FC = () => {
       let loginEmail = formData.email;
 
       if (loginMethod === 'member') {
-        const memberSnap = await getDoc(collections.member(formData.memberId));
+        const { data: memberData } = await supabase
+          .from('members')
+          .select('email')
+          .eq('member_number', formData.memberId)
+          .single();
 
-        if (!memberSnap.exists()) {
+        if (!memberData) {
           throw new Error('মেম্বার আইডি সঠিক নয়');
         }
 
-        const member = memberSnap.data();
-        if (!member.email) {
+        if (!memberData.email) {
           throw new Error('এই মেম্বারের ইমেইল নেই। অনুগ্রহ করে ইমেল লগইন ব্যবহার করুন।');
         }
 
-        loginEmail = member.email;
+        loginEmail = memberData.email;
       }
 
       await signIn(loginEmail, formData.password);

@@ -1,377 +1,247 @@
 // src/modules/bank-transactions/services/bankTransactionService.ts
+// Migrated to Supabase
 
-import {
-  doc,
-  setDoc,
-  getDoc,
-  getDocs,
-  updateDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  Timestamp,
-  collection,
-  CollectionReference,
-  writeBatch
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
-import { generateId } from '../../../utils/generators/systemCounter';
-import type { 
-  BankTransaction, 
+import { supabase } from '../../../services/supabase/client';
+import type {
+  BankTransaction,
   CreateBankTransactionRequest,
   TransactionFilters
 } from '../../../types/bankTransactions';
 
-const getBankTransactionsCollection = (): CollectionReference => {
-  return collection(db, 'bank_transactions');
-};
-
-const getBankTransactionDoc = (id: string) => {
-  return doc(db, 'bank_transactions', id);
-};
+const BANK_TRANSACTIONS_TABLE = 'bank_transactions';
 
 export const bankTransactionService = {
   /**
    * Create a new bank transaction
-   * Logic based on holdingType:
-   * - holdingType = 'somity_bank' → status = 'completed', affectsBalance = true
-   * - holdingType = 'collector' → status = 'pending', affectsBalance = false
    */
   async createBankTransaction(request: CreateBankTransactionRequest): Promise<string> {
-    const transactionId = await generateId('transactions');
-    const now = Timestamp.now();
-    const paymentDate = request.paymentDate || now.toDate();
-    
+    const transactionId = `BTX-${Date.now()}`;
+    const now = new Date().toISOString();
+    const paymentDate = request.paymentDate || now;
+
     const fee = 0;
     const netAmount = request.amount - fee;
-    
+
     // Determine status and affectsBalance based on holdingType
     const isCompleted = request.holdingType === 'somity_bank';
     const status = isCompleted ? 'completed' : 'pending';
     const affectsBalance = isCompleted;
-    
+
     const bankTransaction: any = {
       id: transactionId,
-      transactionType: request.transactionType,
+      transaction_type: request.transactionType,
       direction: request.direction,
-      sourceCollection: request.sourceCollection,
-      sourceId: request.sourceId,
-      sourceReceiptId: request.sourceReceiptId || null,  // Add sourceReceiptId to transaction if provided
+      source_collection: request.sourceCollection,
+      source_id: request.sourceId,
+      source_receipt_id: request.sourceReceiptId || null,
       amount: request.amount,
       fee: fee,
-      netAmount: netAmount,
-      paymentMethod: request.paymentMethod,
-      paymentReference: request.paymentReference || null,
-      paymentDate: paymentDate,
-      handlerType: request.handlerType,
-      handlerId: request.handlerId,
-      handlerName: request.handlerName,
-      holdingType: request.holdingType,
-      destinationType: request.destinationType,
+      net_amount: netAmount,
+      payment_method: request.paymentMethod,
+      payment_reference: request.paymentReference || null,
+      payment_date: paymentDate,
+      handler_type: request.handlerType,
+      handler_id: request.handlerId,
+      handler_name: request.handlerName,
+      holding_type: request.holdingType,
+      destination_type: request.destinationType,
       status: status,
-      affectsBalance: affectsBalance,
-      createdBy: request.handlerId,
-      createdByName: request.handlerName,
-      createdAt: now,
-      isReconciled: false,
+      affects_balance: affectsBalance,
+      created_by: request.handlerId,
+      created_by_name: request.handlerName,
+      created_at: now,
+      is_reconciled: false,
     };
-    
-    // Add deposit reference if provided
+
     if (request.depositReference) {
-      bankTransaction.depositReference = request.depositReference;
+      bankTransaction.deposit_reference = request.depositReference;
     }
-    
-    // Add destination bank account if provided
+
     if (request.destinationBankAccountId) {
-      bankTransaction.destinationBankAccountId = request.destinationBankAccountId;
+      bankTransaction.destination_bank_account_id = request.destinationBankAccountId;
     }
-    
-    // Add member info if provided
+
     if (request.memberId) {
-      bankTransaction.memberId = request.memberId;
+      bankTransaction.member_id = request.memberId;
     }
     if (request.memberName) {
-      bankTransaction.memberName = request.memberName;
+      bankTransaction.member_name = request.memberName;
     }
-    
-    // Add remarks if provided
+
     if (request.remarks) {
       bankTransaction.remarks = request.remarks;
     }
-    
-    // If deposited directly to bank, set deposit info
-    if (request.holdingType === 'somity_bank' && request.destinationBankAccountId) {
-      bankTransaction.depositBankAccountId = request.destinationBankAccountId;
-      bankTransaction.depositDate = now;
-      bankTransaction.depositedBy = request.handlerId;
+
+    const { error } = await supabase
+      .from(BANK_TRANSACTIONS_TABLE)
+      .insert(bankTransaction);
+
+    if (error) {
+      console.error('❌ Error creating bank transaction in Supabase:', error);
+      throw error;
     }
-    
-    const bankTransactionRef = getBankTransactionDoc(transactionId);
-    await setDoc(bankTransactionRef, bankTransaction);
-    
-    console.log(`✅ Bank transaction created: ${transactionId} (${status}, affectsBalance: ${affectsBalance})`);
+
+    console.log('✅ Bank transaction created successfully:', transactionId);
     return transactionId;
   },
 
-  /**
-   * Mark transaction as deposited (collector to bank)
-   * Updates: holdingType → 'somity_bank', status → 'completed', affectsBalance → true
-   */
-  async markAsDeposited(
-    transactionId: string,
-    bankAccountId: string,
-    depositReference?: string,
-    depositedBy?: string
-  ): Promise<void> {
-    const now = Timestamp.now();
-    await this.updateBankTransaction(transactionId, {
-      holdingType: 'somity_bank',
-      status: 'completed',
-      affectsBalance: true,
-      destinationBankAccountId: bankAccountId,
-      depositBankAccountId: bankAccountId,
-      depositReference: depositReference,
-      depositDate: now,
-      depositedBy: depositedBy,
-      updatedAt: now
-    });
-    console.log(`✅ Transaction ${transactionId} marked as deposited to bank`);
-  },
-
-  async getBankTransaction(transactionId: string): Promise<BankTransaction | null> {
+  async reverseBankTransaction(transactionId: string, userId: string, reason: string): Promise<void> {
     try {
-      const docRef = getBankTransactionDoc(transactionId);
-      const snapshot = await getDoc(docRef);
-      
-      if (snapshot.exists()) {
-        const data = snapshot.data();
-        return {
-          id: snapshot.id,
-          ...data,
-          createdAt: data.createdAt?.toDate?.() || data.createdAt,
-          paymentDate: data.paymentDate?.toDate?.() || data.paymentDate,
-          updatedAt: data.updatedAt?.toDate?.() || data.updatedAt,
-          depositDate: data.depositDate?.toDate?.() || data.depositDate,
-          reconciledAt: data.reconciledAt?.toDate?.() || data.reconciledAt,
-        } as BankTransaction;
-      }
-      return null;
-    } catch (error) {
-      console.error('Error getting bank transaction:', error);
-      return null;
-    }
-  },
+      const { error } = await supabase
+        .from(BANK_TRANSACTIONS_TABLE)
+        .update({
+          status: 'reversed',
+          affects_balance: false,
+          remarks: `Reversed by ${userId}: ${reason}`,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', transactionId);
 
-  async getAllBankTransactions(limitCount: number = 100, filters?: TransactionFilters): Promise<BankTransaction[]> {
-    try {
-      let constraints: any[] = [orderBy('createdAt', 'desc')];
-      
-      if (filters?.startDate) {
-        constraints.push(where('createdAt', '>=', Timestamp.fromDate(filters.startDate)));
-      }
-      if (filters?.endDate) {
-        constraints.push(where('createdAt', '<=', Timestamp.fromDate(filters.endDate)));
-      }
-      if (filters?.transactionType) {
-        constraints.push(where('transactionType', '==', filters.transactionType));
-      }
-      if (filters?.direction) {
-        constraints.push(where('direction', '==', filters.direction));
-      }
-      if (filters?.paymentMethod) {
-        constraints.push(where('paymentMethod', '==', filters.paymentMethod));
-      }
-      if (filters?.handlerId) {
-        constraints.push(where('handlerId', '==', filters.handlerId));
-      }
-      if (filters?.memberId) {
-        constraints.push(where('memberId', '==', filters.memberId));
-      }
-      if (filters?.holdingType) {
-        constraints.push(where('holdingType', '==', filters.holdingType));
-      }
-      if (filters?.status) {
-        constraints.push(where('status', '==', filters.status));
-      }
-      if (filters?.isReconciled !== undefined) {
-        constraints.push(where('isReconciled', '==', filters.isReconciled));
-      }
-      if (filters?.affectsBalance !== undefined) {
-        constraints.push(where('affectsBalance', '==', filters.affectsBalance));
-      }
-      
-      constraints.push(limit(limitCount));
-      
-      const q = query(getBankTransactionsCollection(), ...constraints);
-      const snapshot = await getDocs(q);
-      
-      const transactions: BankTransaction[] = [];
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        transactions.push({
-          id: doc.id,
-          ...data,
-          createdAt: data.createdAt?.toDate?.() || data.createdAt,
-          paymentDate: data.paymentDate?.toDate?.() || data.paymentDate,
-          updatedAt: data.updatedAt?.toDate?.() || data.updatedAt,
-          depositDate: data.depositDate?.toDate?.() || data.depositDate,
-          reconciledAt: data.reconciledAt?.toDate?.() || data.reconciledAt,
-        } as BankTransaction);
-      });
-      
-      return transactions;
+      if (error) throw error;
+      console.log(`✅ Bank transaction ${transactionId} reversed`);
     } catch (error) {
-      console.error('Error getting bank transactions:', error);
-      return [];
-    }
-  },
-
-  async updateBankTransaction(transactionId: string, updates: Partial<BankTransaction>): Promise<void> {
-    try {
-      const docRef = getBankTransactionDoc(transactionId);
-      await updateDoc(docRef, {
-        ...updates,
-        updatedAt: Timestamp.now()
-      });
-      console.log(`✅ Bank transaction updated: ${transactionId}`);
-    } catch (error) {
-      console.error('Error updating bank transaction:', error);
+      console.error('❌ Error reversing bank transaction:', error);
       throw error;
     }
   },
 
-  async markAsReconciled(
-    transactionId: string,
-    bankStatementRef: string,
-    reconciledBy: string,
-    notes?: string
-  ): Promise<void> {
-    await this.updateBankTransaction(transactionId, {
-      isReconciled: true,
-      reconciledAt: Timestamp.now(),
-      reconciledBy: reconciledBy,
-      bankStatementRef: bankStatementRef,
-      updatedAt: Timestamp.now()
-    });
+  async getAllTransactions(limitCount: number = 100): Promise<BankTransaction[]> {
+    try {
+      const { data, error } = await supabase
+        .from(BANK_TRANSACTIONS_TABLE)
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limitCount);
+
+      if (error) throw error;
+
+      return (data || []).map(doc => ({
+        id: doc.id,
+        ...doc,
+        createdAt: doc.created_at ? new Date(doc.created_at) : new Date(),
+        paymentDate: doc.payment_date ? new Date(doc.payment_date) : new Date(),
+      })) as unknown as BankTransaction[];
+    } catch (error) {
+      console.error('❌ Error getting bank transactions:', error);
+      return [];
+    }
   },
 
-  async reverseBankTransaction(transactionId: string, reversedBy: string, reason?: string): Promise<void> {
-    await this.updateBankTransaction(transactionId, {
-      status: 'reversed',
-      affectsBalance: false,
-      updatedAt: Timestamp.now(),
-      updatedBy: reversedBy,
-      remarks: reason ? `REVERSED: ${reason}` : 'REVERSED'
-    });
+  async getBankTransaction(transactionId: string): Promise<BankTransaction | null> {
+    try {
+      const { data, error } = await supabase
+        .from(BANK_TRANSACTIONS_TABLE)
+        .select('*')
+        .eq('id', transactionId)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) return null;
+
+      return {
+        id: data.id,
+        ...data,
+        createdAt: data.created_at ? new Date(data.created_at) : new Date(),
+        paymentDate: data.payment_date ? new Date(data.payment_date) : new Date(),
+      } as unknown as BankTransaction;
+    } catch (error) {
+      console.error('❌ Error getting bank transaction:', error);
+      return null;
+    }
   },
 
-  async getTransactionSummary(filters?: TransactionFilters): Promise<{
-    totalIncome: number;
-    totalExpense: number;
-    netProfit: number;
-    byType: Record<string, number>;
-    byPaymentMethod: Record<string, number>;
-    byDirection: Record<string, number>;
-    pendingAmount: number;      // Money with collectors
-    reconciledAmount: number;
-    unreconciledAmount: number;
-  }> {
-    const transactions = await this.getAllBankTransactions(10000, filters);
-    
-    let totalIncome = 0;
-    let totalExpense = 0;
-    const byType: Record<string, number> = {};
-    const byPaymentMethod: Record<string, number> = {};
-    const byDirection: Record<string, number> = { in: 0, out: 0 };
-    let pendingAmount = 0;
-    let reconciledAmount = 0;
-    let unreconciledAmount = 0;
-    
-    transactions.forEach(t => {
-      // Only count completed transactions that affect balance
-      if (t.status === 'completed' && t.affectsBalance) {
-        if (t.direction === 'in') {
-          totalIncome += t.amount;
-          byDirection.in += t.amount;
-        } else {
-          totalExpense += t.amount;
-          byDirection.out += t.amount;
-        }
-      }
-      
-      // Pending amount = money with collectors (holdingType = 'collector')
-      if (t.holdingType === 'collector' && t.status === 'pending') {
-        pendingAmount += t.amount;
-      }
-      
-      byType[t.transactionType] = (byType[t.transactionType] || 0) + t.amount;
-      byPaymentMethod[t.paymentMethod] = (byPaymentMethod[t.paymentMethod] || 0) + t.amount;
-      
-      if (t.isReconciled) {
-        reconciledAmount += t.amount;
-      } else if (t.status === 'completed') {
-        unreconciledAmount += t.amount;
-      }
-    });
-    
-    return {
-      totalIncome,
-      totalExpense,
-      netProfit: totalIncome - totalExpense,
-      byType,
-      byPaymentMethod,
-      byDirection,
-      pendingAmount,
-      reconciledAmount,
-      unreconciledAmount
-    };
+  async markAsDeposited(transactionId: string, depositedBy: string): Promise<void> {
+    try {
+      const { error } = await supabase
+        .from(BANK_TRANSACTIONS_TABLE)
+        .update({
+          status: 'completed',
+          affects_balance: true,
+          deposit_date: new Date().toISOString(),
+          deposited_by: depositedBy,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', transactionId);
+
+      if (error) throw error;
+      console.log(`✅ Bank transaction ${transactionId} marked as deposited`);
+    } catch (error) {
+      console.error('❌ Error marking bank transaction as deposited:', error);
+      throw error;
+    }
+  },
+
+  async markAsReconciled(transactionId: string, reconciledBy: string, bankStatementRef?: string): Promise<void> {
+    try {
+      const { error } = await supabase
+        .from(BANK_TRANSACTIONS_TABLE)
+        .update({
+          is_reconciled: true,
+          reconciled_at: new Date().toISOString(),
+          reconciled_by: reconciledBy,
+          bank_statement_ref: bankStatementRef || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', transactionId);
+
+      if (error) throw error;
+      console.log(`✅ Bank transaction ${transactionId} marked as reconciled`);
+    } catch (error) {
+      console.error('❌ Error marking bank transaction as reconciled:', error);
+      throw error;
+    }
+  },
+
+  async getTransactionSummary(): Promise<{ totalIn: number; totalOut: number; balance: number }> {
+    try {
+      const { data, error } = await supabase
+        .from(BANK_TRANSACTIONS_TABLE)
+        .select('direction, amount, affects_balance')
+        .eq('affects_balance', true);
+
+      if (error) throw error;
+
+      let totalIn = 0;
+      let totalOut = 0;
+
+      (data || []).forEach(doc => {
+        const amount = Number(doc.amount || 0);
+        if (doc.direction === 'in') totalIn += amount;
+        else totalOut += amount;
+      });
+
+      return { totalIn, totalOut, balance: totalIn - totalOut };
+    } catch (error) {
+      console.error('❌ Error getting transaction summary:', error);
+      return { totalIn: 0, totalOut: 0, balance: 0 };
+    }
   },
 
   async getCashInHand(): Promise<number> {
-    const transactions = await this.getAllBankTransactions(10000, {
-      holdingType: 'collector',
-      paymentMethod: 'cash'
-    });
-    return transactions.reduce((sum, t) => sum + t.amount, 0);
-  },
+    try {
+      const { data, error } = await supabase
+        .from(BANK_TRANSACTIONS_TABLE)
+        .select('amount, direction')
+        .eq('holding_type', 'collector')
+        .eq('status', 'completed');
 
-  async getMobileWalletBalance(): Promise<number> {
-    const transactions = await this.getAllBankTransactions(10000, {
-      holdingType: 'collector',
-      paymentMethod: 'bikash'
-    });
-    return transactions.reduce((sum, t) => sum + t.amount, 0);
-  },
+      if (error) throw error;
 
-  async getTransactionsByCollector(collectorId: string): Promise<BankTransaction[]> {
-    return this.getAllBankTransactions(1000, { handlerId: collectorId });
-  },
+      let cashIn = 0;
+      let cashOut = 0;
 
-  async getTransactionsByMember(memberId: string): Promise<BankTransaction[]> {
-    return this.getAllBankTransactions(1000, { memberId: memberId });
-  },
+      (data || []).forEach(doc => {
+        const amount = Number(doc.amount || 0);
+        if (doc.direction === 'in') cashIn += amount;
+        else cashOut += amount;
+      });
 
-  async getPendingTransactions(): Promise<BankTransaction[]> {
-    return this.getAllBankTransactions(10000, { holdingType: 'collector', status: 'pending' });
+      return cashIn - cashOut;
+    } catch (error) {
+      console.error('❌ Error getting cash in hand:', error);
+      return 0;
+    }
   },
-
-  async getCompletedTransactions(): Promise<BankTransaction[]> {
-    return this.getAllBankTransactions(10000, { holdingType: 'somity_bank', status: 'completed' });
-  },
-
-  async getUnreconciledTransactions(): Promise<BankTransaction[]> {
-    return this.getAllBankTransactions(10000, { isReconciled: false, status: 'completed' });
-  },
-
-  async getBalance(): Promise<{ totalIn: number; totalOut: number; netBalance: number }> {
-    const summary = await this.getTransactionSummary();
-    return {
-      totalIn: summary.totalIncome,
-      totalOut: summary.totalExpense,
-      netBalance: summary.netProfit
-    };
-  }
 };
 
 export default bankTransactionService;

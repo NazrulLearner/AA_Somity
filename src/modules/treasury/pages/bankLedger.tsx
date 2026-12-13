@@ -179,8 +179,8 @@ const Ledger: React.FC = () => {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">তারিখ</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ট্রানজেকশন আইডি</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">বিবরণ</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">ডেবিট (জমা)</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">ক্রেডিট (উত্তোলন)</th>
+                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">ক্রেডিট (জমা)</th>
+                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">ডেবিট (উত্তোলন)</th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">ব্যালেন্স</th>
                 </tr>
               </thead>
@@ -200,7 +200,7 @@ const Ledger: React.FC = () => {
                         <span className="font-mono text-sm">{tx.transactionId}</span>
                       </td>
                       <td className="px-6 py-3 text-sm">
-                        {tx.type === 'transfer' && `ট্রান্সফার ${tx.from?.type === 'bank' ? 'থেকে' : 'থেকে'} ${tx.to?.type === 'bank' ? 'ব্যাংকে' : 'ক্যাশে'}`}
+                        {tx.type === 'transfer' && (isCredit ? `জমা: ${tx.from?.name || tx.from?.type || '—'} থেকে` : `উত্তোলন: ${tx.to?.name || tx.to?.type || '—'} তে`)}
                         {tx.type === 'collection' && 'সংগ্রহ'}
                         {tx.type === 'deposit' && 'জমা'}
                         {tx.type === 'disbursement' && 'বিতরণ'}

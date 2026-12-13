@@ -1,8 +1,7 @@
 // src/pages/settings/account.tsx
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { auth } from '../../../services/firebase/firebase';
-import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
+import { supabase } from '../../../services/supabase/client';
 import { toast } from 'sonner';
 import { 
   Eye, EyeOff, Shield, 
@@ -130,7 +129,7 @@ const AccountSettings: React.FC = () => {
 
   const handlePasswordChange = async () => {
     if (!user || !user.email) return;
-    
+
     if (!passwordData.currentPassword) {
       toast.error('Current password is required');
       return;
@@ -151,19 +150,31 @@ const AccountSettings: React.FC = () => {
       toast.error('New password must be different from current password');
       return;
     }
-    
+
     setLoading(true);
     try {
-      const firebaseUser = auth.currentUser;
-      if (!firebaseUser || !firebaseUser.email) {
-        toast.error('Unable to reauthenticate current user');
+      // Re-authenticate with Supabase by signing in again
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: passwordData.currentPassword,
+      });
+
+      if (signInError) {
+        if (signInError.message.includes('Invalid login credentials')) {
+          toast.error('Current password is incorrect');
+        } else {
+          throw signInError;
+        }
         return;
       }
 
-      const credential = EmailAuthProvider.credential(firebaseUser.email, passwordData.currentPassword);
-      await reauthenticateWithCredential(firebaseUser, credential);
-      await updatePassword(firebaseUser, passwordData.newPassword);
-      
+      // Update password using Supabase
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: passwordData.newPassword,
+      });
+
+      if (updateError) throw updateError;
+
       setPasswordData({
         currentPassword: '',
         newPassword: '',
@@ -172,11 +183,8 @@ const AccountSettings: React.FC = () => {
       setShowPasswordForm(false);
       toast.success('Password changed successfully!');
     } catch (error: any) {
-      if (error.code === 'auth/wrong-password') {
-        toast.error('Current password is incorrect');
-      } else {
-        toast.error(error.message || 'Failed to change password');
-      }
+      console.error('Password change error:', error);
+      toast.error(error.message || 'Failed to change password');
     } finally {
       setLoading(false);
     }

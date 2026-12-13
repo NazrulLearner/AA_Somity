@@ -1,8 +1,7 @@
 // src/modules/deposits/types/deposit.types.ts
 // Deposits module — টাইপ ডেফিনিশন
 // Master Plan §4.3, §9.1–§9.3: Contribution → Bank Deposit + Verification workflow
-
-import type { Timestamp } from 'firebase/firestore';
+// Supabase migration: removed Firebase Timestamp, using ISO string dates
 
 export type DepositSource = 'cashier' | 'collector' | 'member_direct' | 'office';
 
@@ -25,9 +24,9 @@ export interface Deposit {
   verifiedBy?: string;
   verifiedAt?: string;
   notes?: string;
-  createdAt?: Timestamp;
+  createdAt?: string;            // ISO string timestamp
   createdBy?: string;
-  updatedAt?: Timestamp;
+  updatedAt?: string;            // ISO string timestamp
 }
 
 /**

@@ -1,10 +1,7 @@
-// src/modules/settings/hooks/useBankAccountsForSettings.ts
+// src/modules/settings/hooks/useBankAccountsForSettings.ts (Supabase version)
 
 import { useState, useEffect, useCallback } from 'react';
-import { 
-  collection, getDocs, query, where, orderBy
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import type { BankAccount } from '../../../types/settings';
 
 export const useBankAccountsForSettings = (ownerType: 'somity' | 'collector', collectorId?: string) => {
@@ -14,46 +11,43 @@ export const useBankAccountsForSettings = (ownerType: 'somity' | 'collector', co
   const loadAccounts = useCallback(async () => {
     setLoading(true);
     try {
-      let constraints: any[] = [];
-      constraints.push(where('ownerType', '==', ownerType));
-      
+      let query = supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('owner_type', ownerType)
+        .eq('is_active', true);
+
       if (ownerType === 'collector' && collectorId) {
-        constraints.push(where('collectorId', '==', collectorId));
+        query = query.eq('collector_id', collectorId);
       }
-      
-      constraints.push(where('isActive', '==', true));
-      constraints.push(orderBy('bankName', 'asc'));
-      
-      const q = query(collection(db, 'bank_accounts'), ...constraints);
-      const snapshot = await getDocs(q);
-      const accountsData: BankAccount[] = [];
-      
-      snapshot.forEach((doc) => {
-        const data = doc.data();
-        accountsData.push({
-          id: doc.id,
-          accountId: data.accountId || doc.id,
-          accountName: data.accountName || '',
-          accountNumber: data.accountNumber || '',
-          bankName: data.bankName || '',
-          branchName: data.branchName || '',
-          accountType: data.accountType || 'savings',
-          isActive: data.isActive === true,
-          balance: data.balance || 0,
-          openingBalance: data.openingBalance || 0,
-          routingNumber: data.routingNumber || '',
-          swiftCode: data.swiftCode || '',
-          notes: data.notes || '',
-          ownerType: data.ownerType || ownerType,
-          ownerId: data.ownerId || '',
-          collectorId: data.collectorId,
-          collectorName: data.collectorName,
-          collectorMemberId: data.collectorMemberId,
-          createdAt: data.createdAt,
-          updatedAt: data.updatedAt,
-        } as BankAccount);
-      });
-      
+
+      const { data, error } = await query.order('bank_name', { ascending: true });
+
+      if (error) throw error;
+
+      const accountsData: BankAccount[] = (data || []).map((row) => ({
+        id: row.id,
+        accountId: row.id,
+        accountName: row.account_name || row.name || '',
+        accountNumber: row.account_number || '',
+        bankName: row.bank_name || '',
+        branchName: row.branch_name || '',
+        accountType: row.account_type || row.type || 'savings',
+        isActive: row.is_active === true,
+        balance: row.balance ?? row.current_balance ?? row.opening_balance ?? 0,
+        openingBalance: row.opening_balance || 0,
+        routingNumber: row.routing_number || '',
+        swiftCode: row.swift_code || '',
+        notes: row.notes || '',
+        ownerType: row.owner_type || ownerType,
+        ownerId: row.owner_id || '',
+        collectorId: row.collector_id,
+        collectorName: row.collector_name,
+        collectorMemberId: row.collector_member_id,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      } as BankAccount));
+
       setAccounts(accountsData);
     } catch (error) {
       console.error('Error loading accounts:', error);

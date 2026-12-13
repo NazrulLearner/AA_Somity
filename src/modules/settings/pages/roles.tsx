@@ -1,11 +1,10 @@
 // src/pages/settings/roles.tsx
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { doc, setDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import { toast } from 'sonner';
-import { 
-  Loader2, Plus, Edit, Trash2, Shield, Users, Eye, 
+import {
+  Loader2, Plus, Edit, Trash2, Shield, Users, Eye,
   DollarSign, CreditCard, FileText, Settings, Bell,
   UserPlus, CheckCircle, XCircle, Copy,
   Save, X, Crown,
@@ -181,39 +180,51 @@ const Roles: React.FC = () => {
 
   const loadRoles = async () => {
     if (!somityInfo?.id) return;
-    
+
     try {
       setLoading(true);
-      const rolesRef = collection(db, 'roles');
-      const snapshot = await getDocs(rolesRef);
-      
+      const { data, error } = await supabase
+        .from('roles')
+        .select('*');
+
+      if (error) throw error;
+
       const loadedRoles: Role[] = [];
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        loadedRoles.push({
-          id: doc.id,
-          name: data.name,
-          description: data.description,
-          permissions: data.permissions,
-          isDefault: data.isDefault || false,
-          memberCount: data.memberCount || 0,
-          createdAt: data.createdAt?.toDate?.() || new Date(data.createdAt)
+      if (data && data.length > 0) {
+        data.forEach(row => {
+          loadedRoles.push({
+            id: row.id,
+            name: row.name,
+            description: row.description,
+            permissions: row.permissions,
+            isDefault: row.is_default || false,
+            memberCount: row.member_count || 0,
+            createdAt: new Date(row.created_at)
+          });
         });
-      });
-      
+      }
+
       if (loadedRoles.length === 0) {
         // Create default roles
         for (const role of defaultRoles) {
-          const roleRef = doc(rolesRef, role.id);
-          await setDoc(roleRef, {
-            ...role,
-            createdAt: new Date(),
-            createdBy: user?.uid
-          });
+          const { error: insertError } = await supabase
+            .from('roles')
+            .insert({
+              id: role.id,
+              name: role.name,
+              description: role.description,
+              permissions: role.permissions,
+              is_default: role.isDefault,
+              member_count: role.memberCount,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString()
+            });
+
+          if (insertError) throw insertError;
           loadedRoles.push(role);
         }
       }
-      
+
       setRoles(loadedRoles.sort((a, b) => a.name.localeCompare(b.name)));
     } catch (error) {
       console.error('Error loading roles:', error);
@@ -225,42 +236,51 @@ const Roles: React.FC = () => {
 
   const handleSaveRole = async () => {
     if (!somityInfo?.id) return;
-    
+
     if (!formData.name.trim()) {
       toast.error('Role name is required');
       return;
     }
-    
+
     setSaving(true);
     try {
-      const rolesRef = collection(db, 'roles');
       const roleId = editingRole?.id || formData.name.toLowerCase().replace(/\s+/g, '_');
-      
+      const now = new Date().toISOString();
+
       const roleData = {
+        id: roleId,
         name: formData.name.trim(),
         description: formData.description.trim(),
         permissions: formData.permissions,
-        isDefault: editingRole?.isDefault || false,
-        updatedAt: new Date(),
-        updatedBy: user?.uid
+        is_default: editingRole?.isDefault || false,
+        member_count: editingRole?.memberCount || 0,
+        updated_at: now
       };
-      
+
       if (editingRole) {
-        const roleRef = doc(rolesRef, editingRole.id);
-        await updateDoc(roleRef, roleData);
+        const { error } = await supabase
+          .from('roles')
+          .update({
+            ...roleData,
+            updated_at: now
+          })
+          .eq('id', editingRole.id);
+
+        if (error) throw error;
         toast.success('Role updated successfully!');
       } else {
-        const roleRef = doc(rolesRef, roleId);
-        await setDoc(roleRef, {
-          ...roleData,
-          id: roleId,
-          createdAt: new Date(),
-          createdBy: user?.uid,
-          memberCount: 0
-        });
+        const { error } = await supabase
+          .from('roles')
+          .insert({
+            ...roleData,
+            created_at: now,
+            updated_at: now
+          });
+
+        if (error) throw error;
         toast.success('Role created successfully!');
       }
-      
+
       setShowModal(false);
       setEditingRole(null);
       setFormData({ name: '', description: '', permissions: { ...defaultPermissions } });
@@ -278,18 +298,22 @@ const Roles: React.FC = () => {
       toast.error('Cannot delete default role');
       return;
     }
-    
+
     if (role.memberCount > 0) {
       toast.error(`Cannot delete role with ${role.memberCount} members assigned`);
       return;
     }
-    
+
     if (!confirm(`Are you sure you want to delete "${role.name}" role?`)) return;
-    
+
     try {
       if (!somityInfo?.id) return;
-      const roleRef = doc(db, 'roles', role.id);
-      await deleteDoc(roleRef);
+      const { error } = await supabase
+        .from('roles')
+        .delete()
+        .eq('id', role.id);
+
+      if (error) throw error;
       toast.success('Role deleted successfully!');
       await loadRoles();
     } catch (error) {

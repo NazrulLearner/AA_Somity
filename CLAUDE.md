@@ -1,4 +1,4 @@
-# CLAUDE.md — Permanent Instructions for Al Amin Somity Project
+# CLAUDE.md — Permanent Instructions for AA_Somity Project (Supabase)
 
 ## Governing Document Hierarchy
 
@@ -9,7 +9,7 @@
 3. **`docs/DECISIONS.md`** — Confirmed owner decisions
 4. **`docs/FINDINGS.md`** — Phase 0 audit findings
 5. **`docs/MODULE_AUDIT.md`** — Module implementation status
-6. **`docs/COLLECTION_INVENTORY.md`** — Firestore collections & fields
+6. **`docs/COLLECTION_INVENTORY.md`** — Database tables & fields
 7. **`docs/SECURITY_AUDIT.md`** — Security posture & risks
 8. **`docs/SETTINGS_MATRIX.md`** — Settings → module wiring
 9. **`docs/PLAN_RECONCILIATION.md`** — Audit-to-plan mapping
@@ -22,18 +22,17 @@
 
 | Constraint | Source | Enforcement |
 |------------|--------|-------------|
-| **Firebase Spark plan only** | Owner | No paid services |
-| **NO Cloud Functions** | Owner | `functions/` folder is dormant — do not deploy/modify |
-| **NO Firebase Cloud Storage** | Owner | Base64 images in Firestore only |
-| **NO FCM push sending** | Owner | Not implemented |
-| **NO scheduled jobs** | Owner | Not implemented |
-| **NO paid APIs/services** | Owner | Free tier only |
-| **Never read/expose `.env` or secrets** | Owner | Config in source is acceptable for Firebase |
-| **Do not modify live Firebase data** | Owner | Read-only audits only |
+| **Supabase Free Tier only** | Owner | No paid services (500MB DB, 2GB bandwidth, 50K MAU) |
+| **NO Firebase** | Owner | All Firebase code removed — Supabase only |
+| **PostgreSQL + Row Level Security** | Owner | All data access via RLS policies |
+| **Supabase Auth (Email/Password, OAuth)** | Owner | Custom JWT claims for roles + somityId |
+| **Supabase Storage** | Owner | File uploads only (no Base64 in DB) |
+| **Supabase Edge Functions (Deno)** | Owner | Server-side logic, cron, webhooks |
+| **Never read/expose `.env` or secrets** | Owner | Config in source acceptable for Supabase (anon key) |
+| **Do not modify live Supabase data** | Owner | Read-only audits only |
 | **Preserve existing working modules** | Owner | No bulk deletions |
 | **One module/workstream at a time** | Master Plan | Sequential implementation |
 | **Main Settings ON/OFF controls gate modules** | Master Plan | Check before completing module |
-| **Firestore Rules intentionally permissive** | Owner | Currently `allow read, write: if true` — do not report as absent |
 
 ---
 
@@ -41,8 +40,8 @@
 
 | Phase | Status | Trigger |
 |-------|--------|---------|
-| **Phase 0 — Audit** | ✅ Complete | — |
-| **Phase 1 — Foundation** | ⏳ Awaiting approval | Owner signs off on Master Plan + decisions |
+| **Phase 0 — Audit** | ✅ Complete (from Al_Amin) | — |
+| **Phase 1 — Foundation (Supabase Migration)** | ⏳ In Progress | Owner signs off on Master Plan + decisions |
 | **Phase 2 — Core Financial** | ⏳ Not started | Phase 1 complete |
 | **Phase 3 — Member Experience** | ⏳ Not started | Phase 2 complete |
 | **Phase 4 — Admin & Reporting** | ⏳ Not started | Phase 3 complete |
@@ -57,7 +56,7 @@ For any task requiring code inspection:
 
 1. **Use `Read`, `Grep`, `Glob`, `Bash` (read-only)** — never `Edit`, `Write`, `Delete`
 2. **Verify references before classifying as unused** — grep imports first
-3. **Preserve permissions files, navigation/menu builders, helpers, `functions/`, future-phase components**
+3. **Preserve permissions files, navigation/menu builders, helpers, Edge Functions, future-phase components**
 4. **Document findings with exact file paths and line numbers**
 5. **Report in Bangla/Banglish with technical terms in English**
 
@@ -69,12 +68,12 @@ For any task requiring code inspection:
 
 | Module | Current Atomicity | Required Pattern |
 |--------|------------------|------------------|
-| Contributions | ❌ Separate writes | `runTransaction` (3 docs) |
-| Financing (approve/disburse/repay) | ❌ Separate writes | `runTransaction` (2 docs each) |
-| Treasury (transferFunds) | ✅ writeBatch | Keep as model |
-| Investments | ✅ transaction/batch | Gold standard |
+| Contributions | ❌ Separate writes | PostgreSQL Transaction (3 tables) |
+| Financing (approve/disburse/repay) | ❌ Separate writes | PostgreSQL Transaction (2 tables each) |
+| Treasury (transferFunds) | ✅ writeBatch | PostgreSQL Transaction (model) |
+| Investments | ✅ transaction/batch | Gold standard → PostgreSQL Transaction |
 
-**Never implement financial writes without atomicity.**
+**Never implement financial writes without atomicity (PostgreSQL transactions).**
 
 ---
 
@@ -94,9 +93,9 @@ For any task requiring code inspection:
 
 | Status | Meaning |
 |--------|---------|
-| **COMPLETE** | Fully implemented, Firebase-connected, tested in production flows |
+| **COMPLETE** | Fully implemented, Supabase-connected, tested in production flows |
 | **PARTIALLY IMPLEMENTED** | Core features work, some pages/services missing or incomplete |
-| **NOT IMPLEMENTED** | UI placeholders only, no Firebase integration, mock data |
+| **NOT IMPLEMENTED** | UI placeholders only, no Supabase integration, mock data |
 | **NEEDS VERIFICATION** | Code exists but untested, unclear if wired correctly |
 | **BROKEN** | Known issues, missing imports, runtime errors |
 
@@ -127,12 +126,13 @@ For any task requiring code inspection:
 ## Emergency Stop Conditions
 
 **Immediately stop and report if:**
-- Asked to modify live Firebase data
-- Asked to deploy Firestore Rules without owner approval
-- Asked to use Cloud Functions, Storage, FCM, or paid services
+- Asked to modify live Supabase data
+- Asked to deploy RLS policies without owner approval
+- Asked to use paid Supabase tiers or external paid services
 - Asked to bulk-delete modules or pages
 - Asked to skip `docs/MASTER_PLAN.md` reading
 - Asked to mark Phase 1+ complete without owner verification
+- Asked to re-introduce Firebase code
 
 ---
 
@@ -140,8 +140,8 @@ For any task requiring code inspection:
 
 | Purpose | Path |
 |---------|------|
-| Firebase Config | `src/services/firebase/firebase.ts` |
-| Collections Registry | `src/services/firebase/firebaseCollections.ts` |
+| Supabase Config | `src/services/supabase/client.ts` |
+| Database Types | `src/types/database.ts` |
 | Auth Provider | `src/app/providers/AuthProvider.tsx` |
 | Member Service | `src/modules/members/services/memberService.ts` |
 | Contribution Service | `src/modules/contributions/services/contributionService.ts` |

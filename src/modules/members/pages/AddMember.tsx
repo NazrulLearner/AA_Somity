@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
-import { memberService } from '../services/memberService';
+import { memberService, type CreateMemberParams } from '../services/memberService';
 import AddressSelect from '../components/addMember/AddressSelect';
 import type { UserRole } from '../../../types';
 import { toast } from 'sonner';
@@ -328,11 +328,38 @@ const AddMember = () => {
         return;
       }
 
-      const memberData = {
+      const memberData: CreateMemberParams = {
         memberId: finalMemberId,
-        personal: formData.personal,
-        family: formData.family,
-        emergencyContact: formData.emergencyContact,
+        firstName: formData.personal.firstName,
+        middleName: formData.personal.middleName,
+        lastName: formData.personal.lastName,
+        fullName: formData.personal.fullName,
+        phone: formData.personal.phone,
+        alternatePhone: formData.personal.alternatePhone,
+        email: formData.personal.email,
+        nidNumber: formData.personal.nidNumber,
+        dateOfBirth: formData.personal.dateOfBirth,
+        gender: formData.personal.gender,
+        bloodGroup: formData.personal.bloodGroup,
+        occupation: formData.personal.occupation,
+        photoUrl: formData.personal.photoUrl,
+        signatureUrl: formData.personal.signatureUrl,
+        fatherName: formData.family.fatherName,
+        motherName: formData.family.motherName,
+        spouseName: formData.family.spouseName,
+        nominee: formData.family.nominee.name ? {
+          name: formData.family.nominee.name,
+          relation: formData.family.nominee.relation,
+          nid: formData.family.nominee.nid,
+          phone: formData.family.nominee.phone,
+          share: formData.family.nominee.share
+        } : undefined,
+        referenceMemberId: formData.family.referenceMemberId,
+        emergencyContact: formData.emergencyContact.name ? {
+          name: formData.emergencyContact.name,
+          phone: formData.emergencyContact.phone,
+          relation: formData.emergencyContact.relation
+        } : undefined,
         address: {
           ...formData.address,
           permanentAddress: formData.address.sameAsPresent ? formData.address.presentAddress : formData.address.permanentAddress

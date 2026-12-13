@@ -1,8 +1,7 @@
 // src/app/context/SomitySettingsProvider.tsx
 import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
 import { useAuth } from '../providers/AuthProvider'
-import { onSnapshot } from 'firebase/firestore'
-import { collections } from '../../services/firebase/firebaseCollections'
+import { supabase } from '../../services/supabase/client'
 import { DEFAULT_SOMITY_SETTINGS } from '../../types/settings'
 import { formatDate } from '../../utils/formatters/dateFormatter'
 import { formatAmount, type AmountFormatOptions } from '../../utils/formatters/amountFormatter'
@@ -58,26 +57,45 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Real-time somity settings
-    const settingsRef = collections.somitySettings()
-    const unsubscribeSettings = onSnapshot(settingsRef, (doc) => {
-      const data = doc.exists() ? doc.data() : {}
-      setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...data })
-      setLoading(false)
-    }, (error) => {
-      console.error('Error listening to settings:', error)
-      setLoading(false)
-    })
+    let settingsSubscription: any
+    let permissionsSubscription: any
 
-    // User role permissions
-    const userRole = userData?.role || 
-                     currentMember?.membership?.role || 
-                     'member'
-    
-    const roleRef = collections.role(userRole)
-    const unsubscribeRole = onSnapshot(roleRef, (doc) => {
-      if (doc.exists()) {
-        setPermissions(doc.data().permissions || {})
+    const subscribeSettings = async () => {
+      // Real-time somity settings
+      const { data: settingsData } = await supabase
+        .from('somity_settings')
+        .select('*')
+        .single()
+
+      if (settingsData) {
+        setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...settingsData })
+      }
+      setLoading(false)
+
+      // Subscribe to realtime changes
+      settingsSubscription = supabase
+        .channel('somity_settings_changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'somity_settings' }, (payload) => {
+          if (payload.new) {
+            setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...payload.new })
+          }
+        })
+        .subscribe()
+    }
+
+    const subscribePermissions = async () => {
+      const userRole = userData?.role ||
+                       currentMember?.membership?.role ||
+                       'member'
+
+      const { data: roleData } = await supabase
+        .from('roles')
+        .select('permissions')
+        .eq('role_name', userRole)
+        .single()
+
+      if (roleData) {
+        setPermissions(roleData.permissions || {})
       } else {
         setPermissions({
           viewMembers: false,
@@ -88,13 +106,28 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
           viewNotices: true,
         })
       }
-    }, (error) => {
-      console.error('Error listening to permissions:', error)
-    })
+
+      // Subscribe to realtime changes
+      permissionsSubscription = supabase
+        .channel('roles_changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'roles', filter: `role_name=eq.${userRole}` }, (payload: any) => {
+          if (payload.new) {
+            setPermissions(payload.new.permissions || {})
+          }
+        })
+        .subscribe()
+    }
+
+    subscribeSettings()
+    subscribePermissions()
 
     return () => {
-      unsubscribeSettings()
-      unsubscribeRole()
+      if (settingsSubscription) {
+        supabase.removeChannel(settingsSubscription)
+      }
+      if (permissionsSubscription) {
+        supabase.removeChannel(permissionsSubscription)
+      }
     }
   }, [userData, currentMember])
 

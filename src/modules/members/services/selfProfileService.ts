@@ -1,13 +1,10 @@
 // src/modules/members/services/selfProfileService.ts
 //
-// ✅ REAL — member নিজের তথ্য আপডেট / সংশোধনের অনুরোধ।
-//   updateMyProfile -> members/{memberId} এ শুধু EditableKey field
-//   requestChange   -> memberChangeRequests collection (admin approve করলে apply করবেন)
-// ⚠️ Firestore rules এ member কে শুধু নিচের field গুলো লিখতে দিন (firestore.rules.snippet.txt)।
+// ✅ REAL — member নিজের তথ্য আপডেট / সংশোধনের অনুরোধ (Supabase version)
+//   updateMyProfile -> members table এ শুধু EditableKey field
+//   requestChange   -> member_change_requests collection (admin approve করলে apply করবেন)
 
-import { addDoc, collection, doc, getDoc, getDocs, query, where, updateDoc } from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import type { EditableKey } from '../components/profile/self/selfProfile.constants';
 
 export type ProfilePatch = Partial<Record<EditableKey, string>>;
@@ -29,78 +26,197 @@ export interface ProfileChangeRequest {
   reviewedAt?: string;
 }
 
-/** UI field -> Firestore field path */
+/** UI field -> Supabase column name */
 const FIELD_PATH: Record<EditableKey, string> = {
-  bloodGroup: 'bloodGroup',
+  bloodGroup: 'blood_group',
   occupation: 'occupation',
   phone: 'phone',
-  alternatePhone: 'alternatePhone',
+  alternatePhone: 'alternate_phone',
   email: 'email',
-  presentAddress: 'address.presentAddress',
+  presentAddress: 'address',
 };
 
 export const selfProfileService = {
   async updateMyProfile(memberId: string, patch: ProfilePatch): Promise<ProfilePatch> {
     if (!memberId) throw new Error('memberId পাওয়া যায়নি');
-    const update: Record<string, any> = { updatedAt: new Date() };
+
+    // Find member by member_number
+    const { data: member, error: findError } = await supabase
+      .from('members')
+      .select('id')
+      .eq('member_number', memberId)
+      .single();
+
+    if (findError || !member) throw new Error('সদস্য পাওয়া যায়নি');
+
+    const update: Record<string, any> = { updated_at: new Date().toISOString() };
     (Object.keys(patch) as EditableKey[]).forEach((k) => {
       if (FIELD_PATH[k]) update[FIELD_PATH[k]] = (patch[k] ?? '').trim();
     });
-    // TODO: phone বদলালে OTP verification (Firebase Auth phone) চালু করুন
-    await updateDoc(collections.member(memberId), update);
+
+    const { error } = await supabase
+      .from('members')
+      .update(update)
+      .eq('id', member.id);
+
+    if (error) throw error;
     return patch;
   },
 
   async requestChange(memberId: string, fieldLabel: string, newValue: string, reason: string): Promise<void> {
     if (!newValue.trim()) throw new Error('নতুন তথ্য লিখুন');
-    await addDoc(collection(db, 'memberChangeRequests'), {
-      memberId,
-      fieldLabel,
-      newValue: newValue.trim(),
-      reason: reason.trim(),
-      status: 'pending' as ChangeRequestStatus,
-      createdAt: new Date().toISOString(),
-    });
+
+    // Find member by member_number
+    const { data: member, error: findError } = await supabase
+      .from('members')
+      .select('id, name')
+      .eq('member_number', memberId)
+      .single();
+
+    if (findError || !member) throw new Error('সদস্য পাওয়া যায়নি');
+
+    const { error } = await supabase
+      .from('member_change_requests')
+      .insert({
+        member_id: member.id,
+        requested_by: memberId,
+        field_changes: { [fieldLabel]: { old: null, new: newValue.trim() } },
+        status: 'pending',
+        created_at: new Date().toISOString(),
+      });
+
+    if (error) throw error;
   },
 
   async listChangeRequests(status?: ChangeRequestStatus): Promise<ProfileChangeRequest[]> {
-    let q = query(collection(db, 'memberChangeRequests'));
-    if (status) q = query(collection(db, 'memberChangeRequests'), where('status', '==', status));
-    const snaps = await getDocs(q);
-    return snaps.docs.map((s) => ({ requestId: s.id, ...s.data() } as ProfileChangeRequest));
+    let query = supabase
+      .from('member_change_requests')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (status) {
+      query = query.eq('status', status);
+    }
+
+    const { data, error } = await query;
+
+    if (error) throw error;
+
+    return (data || []).map((d: any) => {
+      const fieldChanges = d.field_changes as Record<string, { old: any; new: any }> || {};
+      const firstKey = Object.keys(fieldChanges)[0] || '';
+      const changeObj = fieldChanges[firstKey] || { old: '', new: '' };
+
+      return {
+        requestId: d.id,
+        memberId: d.member_id,
+        memberName: d.requested_by,
+        fieldLabel: firstKey,
+        oldValue: typeof changeObj.old === 'string' ? changeObj.old : JSON.stringify(changeObj.old || ''),
+        newValue: typeof changeObj.new === 'string' ? changeObj.new : JSON.stringify(changeObj.new || ''),
+        reason: '',
+        status: d.status,
+        createdAt: d.created_at,
+        reviewedBy: d.reviewed_by,
+        rejectReason: d.rejection_reason,
+        reviewedAt: d.reviewed_at,
+      };
+    });
   },
 
   async approveChangeRequest(requestId: string, reviewerName: string): Promise<ProfileChangeRequest> {
-    const ref = doc(db, 'memberChangeRequests', requestId);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) throw new Error('অনুরোধ পাওয়া যায়নি');
-    const d = snap.data() as Omit<ProfileChangeRequest, 'requestId'> & { requestId?: string };
+    const { data: request, error: fetchError } = await supabase
+      .from('member_change_requests')
+      .select('*')
+      .eq('id', requestId)
+      .single();
+
+    if (fetchError || !request) throw new Error('অনুরোধ পাওয়া যায়নি');
+
+    const d = request as any;
     if (d.status !== 'pending') throw new Error('এই অনুরোধ এখনো pending নয়');
-    // Apply the change to member doc
-    if (FIELD_PATH[d.fieldLabel as EditableKey]) {
-      await updateDoc(collections.member(d.memberId), { [FIELD_PATH[d.fieldLabel as EditableKey]]: d.newValue.trim() });
+
+    const fieldChanges = d.field_changes as Record<string, { old: any; new: any }> || {};
+    const fieldKey = Object.keys(fieldChanges)[0] as EditableKey;
+    const newValue = fieldChanges[fieldKey]?.new;
+
+    if (FIELD_PATH[fieldKey] && newValue) {
+      const { error: updateError } = await supabase
+        .from('members')
+        .update({ [FIELD_PATH[fieldKey]]: newValue, updated_at: new Date().toISOString() })
+        .eq('id', d.member_id);
+
+      if (updateError) throw updateError;
     }
-    await updateDoc(ref, {
-      status: 'approved' as ChangeRequestStatus,
+
+    const now = new Date().toISOString();
+    const { error: approveError } = await supabase
+      .from('member_change_requests')
+      .update({
+        status: 'approved',
+        reviewed_by: reviewerName,
+        reviewed_at: now,
+      })
+      .eq('id', requestId);
+
+    if (approveError) throw approveError;
+
+    return {
+      requestId,
+      memberId: d.member_id,
+      memberName: d.requested_by,
+      fieldLabel: fieldKey,
+      oldValue: JSON.stringify(fieldChanges[fieldKey]?.old || ''),
+      newValue: JSON.stringify(newValue),
+      reason: '',
+      status: 'approved',
+      createdAt: d.created_at || now,
       reviewedBy: reviewerName,
-      reviewedAt: new Date().toISOString(),
-    });
-    return { requestId, ...d, status: 'approved', reviewedBy: reviewerName, reviewedAt: new Date().toISOString() };
+      reviewedAt: now,
+    };
   },
 
   async rejectChangeRequest(requestId: string, reason: string, reviewerName: string): Promise<ProfileChangeRequest> {
-    const ref = doc(db, 'memberChangeRequests', requestId);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) throw new Error('অনুরোধ পাওয়া যায়নি');
-    const d = snap.data() as Omit<ProfileChangeRequest, 'requestId'> & { requestId?: string };
+    const { data: request, error: fetchError } = await supabase
+      .from('member_change_requests')
+      .select('*')
+      .eq('id', requestId)
+      .single();
+
+    if (fetchError || !request) throw new Error('অনুরোধ পাওয়া যায়নি');
+    const d = request as any;
     if (d.status !== 'pending') throw new Error('এই অনুরোধ এখনো pending নয়');
-    await updateDoc(ref, {
-      status: 'rejected' as ChangeRequestStatus,
+
+    const fieldChanges = d.field_changes as Record<string, { old: any; new: any }> || {};
+    const firstKey = Object.keys(fieldChanges)[0] || '';
+    const now = new Date().toISOString();
+
+    const { error } = await supabase
+      .from('member_change_requests')
+      .update({
+        status: 'rejected',
+        rejection_reason: reason.trim(),
+        reviewed_by: reviewerName,
+        reviewed_at: now,
+      })
+      .eq('id', requestId);
+
+    if (error) throw error;
+
+    return {
+      requestId,
+      memberId: d.member_id,
+      memberName: d.requested_by,
+      fieldLabel: firstKey,
+      oldValue: JSON.stringify(fieldChanges[firstKey]?.old || ''),
+      newValue: JSON.stringify(fieldChanges[firstKey]?.new || ''),
+      reason: '',
+      status: 'rejected',
+      createdAt: d.created_at || now,
       rejectReason: reason.trim(),
       reviewedBy: reviewerName,
-      reviewedAt: new Date().toISOString(),
-    });
-    return { requestId, ...d, status: 'rejected', rejectReason: reason.trim(), reviewedBy: reviewerName, reviewedAt: new Date().toISOString() };
+      reviewedAt: now,
+    };
   },
 };
 

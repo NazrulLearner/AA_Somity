@@ -206,7 +206,7 @@ const Sidebar = ({ isOpen = true, toggleSidebar }: SidebarProps) => {
     return item.icon || <Home size={20} />;
   };
   const getMemberId = (): string => userData?.memberId || "";
-  const profilePhoto = currentMember?.photoUrl || currentMember?.personal?.photoUrl || userData?.photoURL || "";
+  const profilePhoto = userData?.photoURL || "";
 
   const isActive = (path: string) => {
     if (path === "/") return location.pathname === path;

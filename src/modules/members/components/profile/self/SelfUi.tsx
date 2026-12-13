@@ -4,13 +4,17 @@ import React from 'react';
 
 export const SelfCard: React.FC<{
   title: string;
+  subtitle?: string;
   right?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
-}> = ({ title, right, children, className = '' }) => (
+}> = ({ title, subtitle, right, children, className = '' }) => (
   <section className={`rounded-2xl border border-gray-100 bg-white p-5 shadow-sm ${className}`}>
     <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="text-lg font-bold text-gray-900">{title}</h2>
+      <div>
+        <h2 className="text-lg font-bold text-gray-900">{title}</h2>
+        {subtitle && <p className="text-sm text-gray-500">{subtitle}</p>}
+      </div>
       {right}
     </div>
     {children}

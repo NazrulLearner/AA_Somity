@@ -1,46 +1,46 @@
 // src/modules/members/services/memberQueryService.ts
+// Migrated to Supabase
 
-import { getDocs, query, where, orderBy } from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import type { SimpleMember, MemberStatus, UserRole } from '../../../types';
 
 /**
- * 🔍 Member Query Service
+ * 🔍 Member Query Service - Supabase version
  * Search, filter, stats - READ operations only
  */
+
+// Map Supabase member row to SimpleMember
+function toSimpleMember(data: any): SimpleMember {
+  const fullName = [data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' ');
+  return {
+    id: data.id,
+    memberId: data.member_number,
+    fullName: fullName,
+    phone: data.phone || '',
+    email: data.email || '',
+    photoUrl: data.photo_url || '',
+    position: '', // Not in basic member table - would need join
+    role: 'member', // Default - would need join for actual role
+    status: data.status || 'active',
+    shareCount: 0, // Would need membership table join
+    monthlyFee: 0,
+    totalFeesPaid: 0,
+    totalPendingMonths: 0,
+    totalPendingAmount: 0,
+    monthlyDueAmount: 0,
+    currentLoanBalance: 0,
+    isLoanActive: false,
+    dateOfJoin: data.join_date || '',
+    createdAt: data.created_at ? new Date(data.created_at) : new Date(),
+    lastPaymentDate: null,
+  };
+}
 
 export const memberQueryService = {
   /**
    * Map member document to SimpleMember
    */
-  toSimpleMember(member: any): SimpleMember {
-    return {
-      id: member.memberId,
-      memberId: member.memberId,
-      fullName: member.fullName || '',
-      phone: member.phone || '',
-      email: member.email || '',
-      photoUrl: member.photoUrl || '',
-      position: member.membership?.position || '',
-      role: member.membership?.role || 'member',
-      status: member.membership?.status || 'active',
-      shareCount: member.membership?.shareCount || 0,
-      monthlyFee: member.membership?.monthlyFee || 0,
-      totalFeesPaid: member.financials?.totalFeesPaid || 0,
-      totalPendingMonths: member.financials?.totalPendingMonths || 0,
-      totalPendingAmount: member.financials?.totalPendingAmount || 0,
-      monthlyDueAmount: member.financials?.monthlyDueAmount || 0,
-      currentLoanBalance: member.financials?.currentLoanBalance || 0,
-      isLoanActive: member.financials?.isLoanActive || false,
-      dateOfJoin: member.membership?.dateOfJoin || '',
-      createdAt: member.metadata?.createdAt || new Date(),
-      lastPaymentDate: member.financials?.lastFeePaidMonth ? 
-        new Date(
-          member.financials.lastFeePaidYear || new Date().getFullYear(), 
-          new Date(Date.parse(member.financials.lastFeePaidMonth + " 1, 2000")).getMonth()
-        ) : null,
-    };
-  },
+  toSimpleMember,
 
   /**
    * Search members by term
@@ -49,8 +49,8 @@ export const memberQueryService = {
     try {
       const members = await this.getAllMembers();
       const term = searchTerm.toLowerCase();
-      
-      return members.filter(member => 
+
+      return members.filter(member =>
         member.memberId.toLowerCase().includes(term) ||
         member.fullName.toLowerCase().includes(term) ||
         member.phone.includes(term) ||
@@ -103,16 +103,16 @@ export const memberQueryService = {
   }> {
     try {
       const members = await this.getAllMembersRaw();
-      
+
       return {
         total: members.length,
-        active: members.filter(m => m.membership?.status === 'active').length,
-        inactive: members.filter(m => m.membership?.status === 'inactive').length,
-        pending: members.filter(m => m.membership?.status === 'pending').length,
-        totalShares: members.reduce((sum, m) => sum + (m.membership?.shareCount || 0), 0),
-        totalFeesCollected: members.reduce((sum, m) => sum + (m.financials?.totalFeesPaid || 0), 0),
-        totalPendingFees: members.reduce((sum, m) => sum + (m.financials?.totalPendingAmount || 0), 0),
-        totalLoansActive: members.filter(m => m.financials?.isLoanActive).length,
+        active: members.filter(m => m.status === 'active').length,
+        inactive: members.filter(m => m.status === 'inactive').length,
+        pending: members.filter(m => m.status === 'pending').length,
+        totalShares: 0, // Would need membership table
+        totalFeesCollected: 0, // Would need contributions table
+        totalPendingFees: 0, // Would need fee_claims table
+        totalLoansActive: 0, // Would need loans table
       };
     } catch (error) {
       console.error('Error getting member stats:', error);
@@ -129,24 +129,21 @@ export const memberQueryService = {
   },
 
   /**
-   * Get all members as raw data
+   * Get all members as raw data from Supabase
    */
   async getAllMembersRaw(): Promise<any[]> {
     try {
-      const membersRef = collections.members();
-      const q = query(
-        membersRef, 
-        where('metadata.isDeleted', '==', false),
-        orderBy('metadata.createdAt', 'desc')
-      );
-      
-      const querySnapshot = await getDocs(q);
-      const members = querySnapshot.docs.map(doc => doc.data());
-      
-      console.log(`✅ Loaded ${members.length} members`);
-      return members;
+      const { data, error } = await supabase
+        .from('members')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+
+      console.log(`✅ Loaded ${data?.length || 0} members from Supabase`);
+      return data || [];
     } catch (error: any) {
-      console.error('Error getting members:', error);
+      console.error('Error getting members from Supabase:', error);
       throw new Error('Failed to get members: ' + error.message);
     }
   },
@@ -157,21 +154,21 @@ export const memberQueryService = {
   async generateNextMemberId(prefix: string = 'M'): Promise<string> {
     try {
       const members = await this.getAllMembers();
-      
+
       if (members.length === 0) {
         return `${prefix}001`;
       }
-      
+
       const numbers = members
         .map(m => {
           const match = m.memberId.match(/\d+/);
           return match ? parseInt(match[0]) : 0;
         })
         .filter(n => n > 0);
-      
+
       const maxNumber = numbers.length > 0 ? Math.max(...numbers) : 0;
       const nextNumber = maxNumber + 1;
-      
+
       return `${prefix}${nextNumber.toString().padStart(3, '0')}`;
     } catch (error) {
       console.error('Error generating member ID:', error);

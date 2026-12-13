@@ -1,16 +1,6 @@
-// src/modules/finance/services/bank.service.ts
+// src/modules/treasury/services/bank.service.ts
 
-import {
-  getDocs,
-  getDoc,
-  updateDoc,
-  setDoc,
-  query,
-  orderBy,
-  Timestamp,
-  increment
-} from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import { generateId } from '../../../utils/generators/systemCounter';
 import type { BankAccount, CreateBankAccountDto, UpdateBankAccountDto } from '../types';
 
@@ -19,9 +9,34 @@ import type { BankAccount, CreateBankAccountDto, UpdateBankAccountDto } from '..
 export const readBankBalance = (data: any): number =>
   typeof data?.balance === 'number'
     ? data.balance
-    : typeof data?.currentBalance === 'number'
-      ? data.currentBalance
-      : Number(data?.openingBalance) || 0;
+    : typeof data?.current_balance === 'number'
+      ? data.current_balance
+      : Number(data?.opening_balance) || 0;
+
+// Convert Supabase snake_case row to BankAccount camelCase interface
+const mapRowToBankAccount = (row: any): BankAccount => {
+  const openingBalance = Number(row?.opening_balance) || 0;
+  const balance = readBankBalance(row);
+
+  return {
+    id: row.id,
+    accountId: row.account_id || row.id,
+    accountName: row.name || '',
+    accountNumber: row.account_number || '',
+    bankName: row.bank_name || '',
+    branchName: row.branch_name || '',
+    accountType: row.type || 'savings',
+    openingBalance,
+    balance,
+    currentBalance: balance,
+    isActive: row.is_active ?? true,
+    notes: row.notes || '',
+    createdAt: row.created_at ? new Date(row.created_at) : new Date(),
+    updatedAt: row.updated_at ? new Date(row.updated_at) : new Date(),
+    createdBy: row.created_by || '',
+    createdByName: row.created_by_name || ''
+  } as BankAccount;
+};
 
 export const bankService = {
   async createAccount(data: CreateBankAccountDto): Promise<string> {
@@ -29,32 +44,33 @@ export const bankService = {
       // ✅ Convergence: Settings hook-এর ঠিক একই doc shape (generateId → SOMITY_BANK_xxx,
       // ownerType/ownerId সহ) — Settings-এ create করলে বা Treasury-তে করলেই same।
       const accountId = await generateId('bank_accounts_somity');
-      const accountRef = collections.bankAccount(accountId);
-      const now = Timestamp.now();
+      const now = new Date().toISOString();
 
       const openingBalance = Number(data.openingBalance) || 0;
 
-      const accountData: any = {
+      const accountData = {
         id: accountId,
-        accountId,
-        accountName: data.accountName || '',
-        accountNumber: data.accountNumber || '',
-        bankName: data.bankName || '',
-        branchName: data.branchName || '',
-        accountType: data.accountType || 'savings',
-        openingBalance,
-        balance: openingBalance,
-        ownerType: 'somity',
-        ownerId: 'somity_main',
-        isActive: true,
+        account_id: accountId,
+        name: data.accountName || '',
+        account_number: data.accountNumber || '',
+        bank_name: data.bankName || '',
+        branch_name: data.branchName || '',
+        type: data.accountType || 'savings',
+        opening_balance: openingBalance,
+        current_balance: openingBalance,
+        owner_type: 'somity',
+        owner_id: 'somity_main',
+        is_active: true,
         notes: data.notes || '',
-        createdAt: now,
-        updatedAt: now,
-        createdBy: data.createdBy || '',
-        createdByName: data.createdByName || ''
+        created_at: now,
+        updated_at: now,
+        created_by: data.createdBy || '',
+        created_by_name: data.createdByName || ''
       };
 
-      await setDoc(accountRef, accountData);
+      const { error } = await supabase.from('bank_accounts').insert(accountData);
+      if (error) throw error;
+
       return accountId;
     } catch (error) {
       console.error('Error creating bank account:', error);
@@ -65,34 +81,15 @@ export const bankService = {
   // ✅ MAIN FIX: data normalize করা হয়েছে
   async getAllAccounts(): Promise<BankAccount[]> {
     try {
-      const accountsRef = collections.bankAccounts();
-      const q = query(accountsRef, orderBy('createdAt', 'desc'));
-      const snapshot = await getDocs(q);
+      const { data, error } = await supabase
+        .from('bank_accounts')
+        .select('*')
+        .order('created_at', { ascending: false });
 
-      return snapshot.docs.map(doc => {
-        const data = doc.data() as any;
-        const openingBalance = Number(data?.openingBalance) || 0;
-        const balance = readBankBalance(data);
+      if (error) throw error;
+      if (!data) return [];
 
-        return {
-          id: doc.id,
-          accountId: data?.accountId || doc.id,
-          accountName: data?.accountName || '',
-          accountNumber: data?.accountNumber || '',
-          bankName: data?.bankName || '',
-          branchName: data?.branchName || '',
-          accountType: data?.accountType || 'savings',
-          openingBalance,
-          balance,
-          currentBalance: balance,
-          isActive: data?.isActive ?? true,
-          notes: data?.notes || '',
-          createdAt: data?.createdAt || new Date(),
-          updatedAt: data?.updatedAt || new Date(),
-          createdBy: data?.createdBy || '',
-          createdByName: data?.createdByName || ''
-        } as BankAccount;
-      });
+      return data.map(mapRowToBankAccount);
     } catch (error) {
       console.error('Error getting bank accounts:', error);
       return [];
@@ -102,32 +99,19 @@ export const bankService = {
   // ✅ এটাও normalize করা হয়েছে
   async getAccountById(accountId: string): Promise<BankAccount | null> {
     try {
-      const accountRef = collections.bankAccount(accountId);
-      const snapshot = await getDoc(accountRef);
-      if (!snapshot.exists()) return null;
+      const { data, error } = await supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('id', accountId)
+        .single();
 
-      const data = snapshot.data() as any;
-      const openingBalance = Number(data?.openingBalance) || 0;
-      const balance = readBankBalance(data);
+      if (error) {
+        if (error.code === 'PGRST116') return null; // Not found
+        throw error;
+      }
+      if (!data) return null;
 
-      return {
-        id: snapshot.id,
-        accountId: data?.accountId || snapshot.id,
-        accountName: data?.accountName || '',
-        accountNumber: data?.accountNumber || '',
-        bankName: data?.bankName || '',
-        branchName: data?.branchName || '',
-        accountType: data?.accountType || 'savings',
-        openingBalance,
-        balance,
-        currentBalance: balance,
-        isActive: data?.isActive ?? true,
-        notes: data?.notes || '',
-        createdAt: data?.createdAt || new Date(),
-        updatedAt: data?.updatedAt || new Date(),
-        createdBy: data?.createdBy || '',
-        createdByName: data?.createdByName || ''
-      } as BankAccount;
+      return mapRowToBankAccount(data);
     } catch (error) {
       console.error('Error getting bank account:', error);
       return null;
@@ -136,11 +120,29 @@ export const bankService = {
 
   async updateAccount(accountId: string, data: UpdateBankAccountDto): Promise<void> {
     try {
-      const accountRef = collections.bankAccount(accountId);
-      await updateDoc(accountRef, {
+      const updateData: any = {
         ...data,
-        updatedAt: new Date()
-      });
+        updated_at: new Date().toISOString()
+      };
+
+      // Map camelCase to snake_case
+      if (updateData.accountName !== undefined) updateData.name = updateData.accountName;
+      if (updateData.branchName !== undefined) updateData.branch_name = updateData.branchName;
+      if (updateData.accountType !== undefined) updateData.type = updateData.accountType;
+      if (updateData.isActive !== undefined) updateData.is_active = updateData.isActive;
+
+      // Remove camelCase keys that were mapped
+      delete updateData.accountName;
+      delete updateData.branchName;
+      delete updateData.accountType;
+      delete updateData.isActive;
+
+      const { error } = await supabase
+        .from('bank_accounts')
+        .update(updateData)
+        .eq('id', accountId);
+
+      if (error) throw error;
     } catch (error) {
       console.error('Error updating bank account:', error);
       throw error;
@@ -149,12 +151,28 @@ export const bankService = {
 
   async updateBalance(accountId: string, amount: number, operation: 'add' | 'subtract'): Promise<void> {
     try {
-      const accountRef = collections.bankAccount(accountId);
-      const incrementValue = operation === 'add' ? amount : -amount;
-      await updateDoc(accountRef, {
-        balance: increment(incrementValue),
-        updatedAt: new Date()
-      });
+      // First get current balance
+      const { data: account, error: fetchError } = await supabase
+        .from('bank_accounts')
+        .select('current_balance')
+        .eq('id', accountId)
+        .single();
+
+      if (fetchError) throw fetchError;
+      if (!account) throw new Error('Account not found');
+
+      const currentBalance = Number(account.current_balance) || 0;
+      const newBalance = operation === 'add' ? currentBalance + amount : currentBalance - amount;
+
+      const { error } = await supabase
+        .from('bank_accounts')
+        .update({
+          current_balance: newBalance,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', accountId);
+
+      if (error) throw error;
     } catch (error) {
       console.error('Error updating bank balance:', error);
       throw error;
@@ -163,11 +181,15 @@ export const bankService = {
 
   async toggleStatus(accountId: string, isActive: boolean): Promise<void> {
     try {
-      const accountRef = collections.bankAccount(accountId);
-      await updateDoc(accountRef, {
-        isActive,
-        updatedAt: new Date()
-      });
+      const { error } = await supabase
+        .from('bank_accounts')
+        .update({
+          is_active: isActive,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', accountId);
+
+      if (error) throw error;
     } catch (error) {
       console.error('Error toggling account status:', error);
       throw error;
@@ -176,11 +198,15 @@ export const bankService = {
 
   async getTotalBalance(): Promise<number> {
     try {
-      const accounts = await this.getAllAccounts();
-      return accounts.reduce(
-        (sum, acc) => sum + (acc.isActive ? acc.balance || 0 : 0),
-        0
-      );
+      const { data, error } = await supabase
+        .from('bank_accounts')
+        .select('current_balance, is_active')
+        .eq('is_active', true);
+
+      if (error) throw error;
+      if (!data) return 0;
+
+      return data.reduce((sum, acc) => sum + (Number(acc.current_balance) || 0), 0);
     } catch (error) {
       console.error('Error getting total balance:', error);
       return 0;

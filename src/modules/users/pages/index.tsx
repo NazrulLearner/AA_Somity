@@ -1,8 +1,7 @@
 // src/pages/Users/index.tsx
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, getDocs, query, doc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import type { UserRole } from '../../../types';
 import { 
   Users, 
@@ -52,28 +51,29 @@ const UsersList: React.FC = () => {
   const loadUsers = async () => {
     setLoading(true);
     try {
-      // Get all users from this somity
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef);
-      
-      const snapshot = await getDocs(q);
-      const usersList: AppUser[] = [];
-      
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        usersList.push({
-          uid: doc.id,
-          email: data.email,
-          fullName: data.fullName,
-          phone: data.phone || '',
-          role: data.role || 'member',
-          memberId: data.memberId || '',
-          status: data.status || 'active',
-          createdAt: data.createdAt?.toDate?.() || new Date(),
-          lastLoginAt: data.lastLoginAt?.toDate?.() || new Date(),
-        });
+      // Get all users from Supabase with embedded member details
+      const { data, error } = await supabase
+        .from('users')
+        .select('id, email, role, created_at, last_login_at, is_active, members(member_number, first_name, middle_name, last_name, phone)');
+
+      if (error) throw error;
+
+      const usersList: AppUser[] = (data || []).map((row: any) => {
+        const m = row.members?.[0];
+        const computedName = m ? [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ') : '';
+        return {
+          uid: row.id,
+          email: row.email,
+          fullName: computedName || row.email?.split('@')[0] || '',
+          phone: m?.phone || '',
+          role: row.role || 'member',
+          memberId: m?.member_number || '',
+          status: row.is_active === false ? 'blocked' : 'active',
+          createdAt: row.created_at ? new Date(row.created_at) : new Date(),
+          lastLoginAt: row.last_login_at ? new Date(row.last_login_at) : new Date(),
+        };
       });
-      
+
       setUsers(usersList);
     } catch (error) {
       console.error('Error loading users:', error);
@@ -112,8 +112,8 @@ const UsersList: React.FC = () => {
     
     setBlockingId(uid);
     try {
-      const userRef = doc(db, 'users', uid);
-      await updateDoc(userRef, { status: newStatus });
+      const isActive = currentStatus === 'blocked'; // toggle: if blocked, make active
+      await supabase.from('users').update({ is_active: isActive }).eq('id', uid);
       await loadUsers();
     } catch (error) {
       console.error('Error updating user status:', error);
@@ -126,10 +126,9 @@ const UsersList: React.FC = () => {
 
   const handleDeleteUser = async (uid: string, name: string) => {
     if (!window.confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) return;
-    
+
     try {
-      const userRef = doc(db, 'users', uid);
-      await deleteDoc(userRef);
+      await supabase.from('users').delete().eq('id', uid);
       await loadUsers();
     } catch (error) {
       console.error('Error deleting user:', error);

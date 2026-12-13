@@ -162,7 +162,7 @@ const SomityBankSettings: React.FC = () => {
                           bankName: acc.bankName,
                           branchName: acc.branchName || '',
                           accountType: acc.accountType,
-                          openingBalance: acc.balance || 0,
+                          openingBalance: acc.openingBalance || 0,
                           routingNumber: acc.routingNumber || '',
                           swiftCode: acc.swiftCode || '',
                           notes: acc.notes || ''
@@ -200,7 +200,7 @@ const SomityBankSettings: React.FC = () => {
                           bankName: acc.bankName,
                           branchName: acc.branchName || '',
                           accountType: acc.accountType,
-                          openingBalance: acc.balance || 0,
+                          openingBalance: acc.openingBalance || 0,
                           routingNumber: acc.routingNumber || '',
                           swiftCode: acc.swiftCode || '',
                           notes: acc.notes || ''

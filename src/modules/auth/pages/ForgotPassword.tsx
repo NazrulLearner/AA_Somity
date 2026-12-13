@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { sendPasswordResetEmail } from "firebase/auth";
-import { auth } from "../../../services/firebase/firebase";
+import { supabase } from "../../../services/supabase/client";
 import { Link } from "react-router-dom";
 import { Mail, ShieldCheck, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 
@@ -21,15 +20,22 @@ export default function ForgotPassword() {
     setErrorMessage("");
 
     try {
-      await sendPasswordResetEmail(auth, email);
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+
+      if (error) {
+        throw error;
+      }
+
       setState("sent");
     } catch (err: unknown) {
       console.error("ForgotPassword error:", err);
       const errorObj = err as { code?: string; message?: string };
-      let msg = "পাসওয়াৰ্ড রিসেট কর্তে সমস্যা। আবার চেষ্টা করুন।";
-      if (errorObj.code === "auth/user-not-found") msg = "এই ইমেলের কোনো অ্যাকাউন্ট নেই।";
-      else if (errorObj.code === "auth/invalid-email") msg = "সঠিক ইমেল ঠিকানা দিন।";
-      else if (errorObj.code === "auth/too-many-requests") msg = "অনেকবার চেষ্টা করেছেন। কিছুক্ষণ পর আবার চেষ্টা করুন।";
+      let msg = "পাসওয়ার্ড রিসেট করতে সমস্যা। আবার চেষ্টা করুন।";
+      if (errorObj.code === "user_not_found") msg = "এই ইমেলের কোনো অ্যাকাউন্ট নেই।";
+      else if (errorObj.code === "invalid_email") msg = "সঠিক ইমেল ঠিকানা দিন।";
+      else if (errorObj.code === "too_many_requests") msg = "অনেকবার চেষ্টা করেছেন। কিছুক্ষণ পর আবার চেষ্টা করুন।";
       setErrorMessage(msg);
       setState("error");
     }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { getDoc, getDocs } from 'firebase/firestore';
-import collections from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
+import { toast } from 'sonner';
 
 interface FirestoreDocItem {
   id: string;
@@ -23,8 +23,20 @@ const FirestoreInspector: React.FC = () => {
   const [copiedDocId, setCopiedDocId] = useState<string | null>(null);
   const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
 
-  // Convert Firestore Timestamp to readable date string
+  // Convert Supabase ISO date strings to readable date strings
   const formatTimestamp = (timestamp: any): any => {
+    if (timestamp && typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(timestamp)) {
+      const date = new Date(timestamp);
+      return date.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZoneName: 'short'
+      }).replace(',', '');
+    }
     if (timestamp && typeof timestamp === 'object' && 'seconds' in timestamp && 'nanoseconds' in timestamp) {
       const date = new Date(timestamp.seconds * 1000);
       return date.toLocaleString('en-GB', {
@@ -43,15 +55,19 @@ const FirestoreInspector: React.FC = () => {
   // Recursively convert all timestamps in an object to readable strings
   const convertTimestamps = (obj: any): any => {
     if (obj === null || obj === undefined) return obj;
-    
+
     if (obj && typeof obj === 'object' && 'seconds' in obj && 'nanoseconds' in obj) {
       return formatTimestamp(obj);
     }
-    
+
+    if (typeof obj === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(obj)) {
+      return formatTimestamp(obj);
+    }
+
     if (Array.isArray(obj)) {
       return obj.map(item => convertTimestamps(item));
     }
-    
+
     if (typeof obj === 'object') {
       const converted: any = {};
       for (const key in obj) {
@@ -61,7 +77,7 @@ const FirestoreInspector: React.FC = () => {
       }
       return converted;
     }
-    
+
     return obj;
   };
 
@@ -86,11 +102,11 @@ const FirestoreInspector: React.FC = () => {
   const getFormattedJson = (data: any, isExpanded: boolean) => {
     const jsonStr = JSON.stringify(convertTimestamps(data), null, 2);
     const lines = jsonStr.split('\n');
-    
+
     if (lines.length <= 10 || isExpanded) {
       return { content: jsonStr, truncated: false, totalLines: lines.length };
     }
-    
+
     const truncatedContent = lines.slice(0, 10).join('\n') + '\n... (truncated)';
     return { content: truncatedContent, truncated: true, totalLines: lines.length };
   };
@@ -100,138 +116,87 @@ const FirestoreInspector: React.FC = () => {
       setLoading(true);
       setError(null);
 
-      const collectionList: Array<{
+      // Supabase table names (snake_case from schema.sql)
+      const tableList: Array<{
         title: string;
         label: string;
         type: 'collection' | 'singleDoc';
-        loader: () => Promise<{ docs: FirestoreDocItem[]; total: number }>;
+        tableName: string;
+        selectFields?: string;
       }> = [
-        { title: 'users', label: 'users', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.users());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'members', label: 'members', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.members());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'contributions', label: 'contributions', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.contributions());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'collector_balances', label: 'collector_balances', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.collectorBalances());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'deposits', label: 'deposits', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.deposits());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'loanApplications', label: 'loanApplications', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.loanApplications());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'loans', label: 'loans', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.loans());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'loan_repayments', label: 'loan_repayments', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.loanRepayments());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'loanDisbursements', label: 'loanDisbursements', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.loanDisbursements());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'bank_accounts', label: 'bank_accounts', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.bankAccounts());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-
-        { title: 'bank_transactions', label: 'bank_transactions', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.bankTransactions());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-
-        } },
-        { title: 'cash_balances', label: 'cash_balances', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.cashBalances());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'fund_transactions', label: 'fund_transactions', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.fundTransactions());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'daily_closing', label: 'daily_closing', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.dailyClosing());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'audit_logs', label: 'audit_logs', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.auditLogs());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'roles', label: 'roles', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.roles());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'investments', label: 'investments', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.investments());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'investment_projects', label: 'investment_projects', type: 'collection', loader: async () => {
-          const snapshot = await getDocs(collections.investmentProjects());
-          const docs = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
-          return { docs: docs.slice(0, 1), total: docs.length };
-        } },
-        { title: 'somity_settings/config', label: 'somity_settings/config', type: 'singleDoc', loader: async () => {
-          const docSnap = await getDoc(collections.somitySettings());
-          const docs = docSnap.exists() ? [{ id: docSnap.id, data: docSnap.data() }] : [];
-          return { docs: docs, total: docs.length };
-        } },
+        { title: 'users', label: 'users', type: 'collection', tableName: 'users', selectFields: 'id,email,role,somity_id,created_at,updated_at' },
+        { title: 'members', label: 'members', type: 'collection', tableName: 'members', selectFields: 'id,member_number,name,phone,email,status,join_date,created_at,updated_at' },
+        { title: 'contributions', label: 'contributions', type: 'collection', tableName: 'contributions', selectFields: 'id,member_id,amount,type,month,year,date,collector_id,created_at' },
+        { title: 'collector_balances', label: 'collector_balances', type: 'collection', tableName: 'collector_balances', selectFields: 'id,collector_id,total_collected,pending_deposit,last_updated' },
+        { title: 'deposits', label: 'deposits', type: 'collection', tableName: 'deposits', selectFields: 'id,collector_id,amount,deposit_date,method,reference,bank_transaction_id,status,created_at' },
+        { title: 'loan_applications', label: 'loanApplications', type: 'collection', tableName: 'loan_applications', selectFields: 'id,member_id,loan_type,requested_amount,purpose,status,applied_at,reviewed_at,reviewed_by' },
+        { title: 'loans', label: 'loans', type: 'collection', tableName: 'loans', selectFields: 'id,member_id,loan_application_id,principal_amount,interest_rate,duration_months,status,disbursed_at,maturity_date,created_at' },
+        { title: 'loan_repayments', label: 'loan_repayments', type: 'collection', tableName: 'loan_repayments', selectFields: 'id,loan_id,amount,due_date,paid_date,status,installment_number,created_at' },
+        { title: 'loan_disbursements', label: 'loanDisbursements', type: 'collection', tableName: 'loan_disbursements', selectFields: 'id,loan_id,amount,method,reference,disbursed_at,disbursed_by' },
+        { title: 'bank_accounts', label: 'bank_accounts', type: 'collection', tableName: 'bank_accounts', selectFields: 'id,bank_name,account_number,account_title,branch,ifsc_code,balance,is_active,owner_type,owner_id,created_at,updated_at' },
+        { title: 'bank_transactions', label: 'bank_transactions', type: 'collection', tableName: 'bank_transactions', selectFields: 'id,bank_account_id,amount,type,description,reference,transaction_date,created_by,created_at' },
+        { title: 'cash_balances', label: 'cash_balances', type: 'collection', tableName: 'cash_balances', selectFields: 'id,cashier_id,denomination,count,total,last_updated' },
+        { title: 'fund_transactions', label: 'fund_transactions', type: 'collection', tableName: 'fund_transactions', selectFields: 'id,from_account_id,to_account_id,amount,description,transaction_date,created_by,created_at' },
+        { title: 'daily_closing', label: 'daily_closing', type: 'collection', tableName: 'daily_closing', selectFields: 'id,date,total_cash,total_bank,total_collections,total_disbursements,total_repayments,notes,closed_by,created_at' },
+        { title: 'audit_logs', label: 'audit_logs', type: 'collection', tableName: 'audit_logs', selectFields: 'id,user_id,action,entity_type,entity_id,old_data,new_data,ip_address,user_agent,created_at' },
+        { title: 'roles', label: 'roles', type: 'collection', tableName: 'roles', selectFields: 'id,name,description,permissions,is_default,member_count,created_at,updated_at' },
+        { title: 'investments', label: 'investments', type: 'collection', tableName: 'investments', selectFields: 'id,project_id,amount,status,invested_at,maturity_date,returns,created_at' },
+        { title: 'investment_projects', label: 'investment_projects', type: 'collection', tableName: 'investment_projects', selectFields: 'id,name,description,target_amount,raised_amount,status,start_date,end_date,created_at,updated_at' },
+        { title: 'somity_settings/config', label: 'somity_settings/config', type: 'singleDoc', tableName: 'somity_settings', selectFields: 'id,general,share,fee,member,loan,islamic_loan_config,collection,financial,report,security,investment,updated_at,updated_by' },
       ];
 
       try {
         const loaded = await Promise.all(
-          collectionList.map(async (collectionItem) => {
+          tableList.map(async (tableItem) => {
             try {
-              const { docs, total } = await collectionItem.loader();
+              let docs: any[] = [];
+              let total = 0;
+
+              if (tableItem.type === 'singleDoc') {
+                const { data, error, count } = await supabase
+                  .from(tableItem.tableName)
+                  .select(tableItem.selectFields || '*', { count: 'exact' })
+                  .eq('id', 'config')
+                  .single();
+
+                if (error && error.code !== 'PGRST116') throw error;
+
+                docs = data ? [data] : [];
+                total = count || docs.length;
+              } else {
+                const { data, error, count } = await supabase
+                  .from(tableItem.tableName)
+                  .select(tableItem.selectFields || '*', { count: 'exact' })
+                  .limit(1);
+
+                if (error) throw error;
+
+                docs = data || [];
+                total = count || 0;
+              }
+
               return {
-                title: collectionItem.title,
-                label: collectionItem.label,
-                type: collectionItem.type,
-                sampleDoc: docs[0] || null,
+                title: tableItem.title,
+                label: tableItem.label,
+                type: tableItem.type,
+                sampleDoc: docs[0] ? { id: (docs[0] as any).id || 'config', data: docs[0] } : null,
                 totalCount: total,
               };
             } catch (collectionError: any) {
               return {
-                title: collectionItem.title,
-                label: collectionItem.label,
-                type: collectionItem.type,
+                title: tableItem.title,
+                label: tableItem.label,
+                type: tableItem.type,
                 sampleDoc: null,
                 totalCount: 0,
-                error: collectionError?.message || 'Failed to load collection',
+                error: collectionError?.message || 'Failed to load table',
               };
             }
           })
         );
         setCollectionsState(loaded);
       } catch (loadError: any) {
-        setError(loadError?.message || 'Unable to load firestore collections');
+        setError(loadError?.message || 'Unable to load Supabase tables');
       } finally {
         setLoading(false);
       }
@@ -248,10 +213,10 @@ const FirestoreInspector: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold bg-gradient-to-r from-green-600 to-blue-600 bg-clip-text text-transparent">
-                Firestore Inspector
+                Supabase Inspector
               </h1>
               <p className="text-sm text-gray-500 mt-1">
-                Each collection shows only 1 sample document to understand the schema • Timestamps are human-readable
+                Each table shows only 1 sample row to understand the schema • ISO timestamps are human-readable
               </p>
             </div>
             <button
@@ -269,7 +234,7 @@ const FirestoreInspector: React.FC = () => {
         {loading && (
           <div className="rounded-xl bg-white p-12 shadow-sm text-center">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600 mx-auto" />
-            <p className="mt-4 text-gray-600 font-medium">Loading Firestore data...</p>
+            <p className="mt-4 text-gray-600 font-medium">Loading Supabase data...</p>
           </div>
         )}
 
@@ -288,7 +253,7 @@ const FirestoreInspector: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {collectionsState.map((collectionEntry) => {
               const isExpanded = expandedDocs[collectionEntry.label] || false;
-              
+
               return (
                 <div key={collectionEntry.label} className="rounded-xl bg-white shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow duration-200">
                   {/* Card Header */}
@@ -297,17 +262,17 @@ const FirestoreInspector: React.FC = () => {
                       <div className="flex-1">
                         <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
                           <span className="bg-green-100 text-green-700 text-xs px-2 py-1 rounded">
-                            {collectionEntry.type === 'singleDoc' ? 'DOC' : 'COL'}
+                            {collectionEntry.type === 'singleDoc' ? 'ROW' : 'TABLE'}
                           </span>
                           {collectionEntry.title}
                         </h2>
                         <div className="flex items-center gap-3 mt-1">
                           <p className="text-xs text-gray-500">
-                            📄 {collectionEntry.totalCount} document{collectionEntry.totalCount !== 1 ? 's' : ''}
+                            📄 {collectionEntry.totalCount} row{collectionEntry.totalCount !== 1 ? 's' : ''}
                           </p>
                           {collectionEntry.type === 'collection' && collectionEntry.totalCount > 1 && (
                             <p className="text-xs text-blue-600">
-                              ⚡ Showing 1 sample document
+                              ⚡ Showing 1 sample row
                             </p>
                           )}
                         </div>
@@ -334,7 +299,7 @@ const FirestoreInspector: React.FC = () => {
                         <svg className="w-12 h-12 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
                         </svg>
-                        <p className="text-sm">No documents found</p>
+                        <p className="text-sm">No rows found</p>
                       </div>
                     ) : (
                       <>
@@ -344,14 +309,14 @@ const FirestoreInspector: React.FC = () => {
                             <span className="font-semibold text-gray-600">ID:</span> {collectionEntry.sampleDoc.id}
                           </p>
                         </div>
-                        
+
                         {/* JSON Content */}
                         <div className="bg-gray-900 rounded-lg overflow-hidden">
                           <pre className="text-xs font-mono text-gray-100 p-3 overflow-x-auto">
                             {getFormattedJson(collectionEntry.sampleDoc.data, isExpanded).content}
                           </pre>
                         </div>
-                        
+
                         {/* Show More / Show Less Button */}
                         {getFormattedJson(collectionEntry.sampleDoc.data, isExpanded).truncated && (
                           <button
@@ -364,7 +329,7 @@ const FirestoreInspector: React.FC = () => {
                             Show Full Document ({getFormattedJson(collectionEntry.sampleDoc.data, false).totalLines} lines)
                           </button>
                         )}
-                        
+
                         {isExpanded && (
                           <button
                             onClick={() => toggleExpand(collectionEntry.label)}

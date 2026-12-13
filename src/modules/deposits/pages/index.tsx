@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Banknote, Building2, Clock, CheckCircle2, PlusCircle, ArrowRight } from 'lucide-react';
-import { fetchDeposits, sampleDeposits } from '../services/depositService';
+import { fetchDeposits, sampleDeposits } from '../services/depositService.supabase';
 import type { Deposit, DepositFetchResult } from '../types/deposit.types';
 import DataUnavailableBanner, { SampleDataTag } from '../components/DataUnavailableBanner';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';

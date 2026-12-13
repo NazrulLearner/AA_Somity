@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { memberService } from '../../../modules/members/services/memberService';
 import { feesService } from '../../../modules/contributions/services/contributionService';
 import { loanService } from '../../../modules/financing/services/FinancingService';
-import { collection, getDocs, query, where } from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 
 export interface ValidationWarning {
   type: 'fee' | 'loan' | 'share' | 'member' | 'financial' | 'bank' | 'collector';
@@ -22,8 +21,10 @@ export const useSettingsValidation = () => {
   // Check if there are any bank accounts
   const checkHasBankAccounts = async (): Promise<boolean> => {
     try {
-      const snapshot = await getDocs(collection(db, 'bank_accounts'));
-      return snapshot.size > 0;
+      const { count } = await supabase
+        .from('bank_accounts')
+        .select('id', { count: 'exact', head: true });
+      return (count || 0) > 0;
     } catch {
       return false;
     }
@@ -32,8 +33,10 @@ export const useSettingsValidation = () => {
   // Check if there are any fund transactions
   const checkHasFundTransactions = async (): Promise<boolean> => {
     try {
-      const snapshot = await getDocs(collection(db, 'fund_transactions'));
-      return snapshot.size > 0;
+      const { count } = await supabase
+        .from('fund_transactions')
+        .select('id', { count: 'exact', head: true });
+      return (count || 0) > 0;
     } catch {
       return false;
     }

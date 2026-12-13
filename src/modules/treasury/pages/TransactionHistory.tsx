@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
 import { financeService } from '../services/financeService';
+import { TRANSACTION_TYPE_LABELS } from '../constants/finance.constants';
 import { 
   Search, 
   Loader2, Download} from 'lucide-react';
@@ -38,7 +39,7 @@ const TransactionHistory: React.FC = () => {
     
     if (searchTerm) {
       filtered = filtered.filter(tx =>
-        tx.transactionId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (tx.transactionId || tx.id || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
         tx.from?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         tx.to?.name?.toLowerCase().includes(searchTerm.toLowerCase())
       );
@@ -63,7 +64,10 @@ const TransactionHistory: React.FC = () => {
   };
 
   const filteredTransactions = getFilteredTransactions();
-  const totalAmount = filteredTransactions.reduce((sum, tx) => sum + tx.amount, 0);
+  // direction-aware metrics: transfer where to.id=bank is IN, from.id=bank is OUT
+  const totalBankIn = filteredTransactions.reduce((sum, tx) => (tx.to?.type === 'bank' ? sum + (Number(tx.amount) || 0) : sum), 0);
+  const totalBankOut = filteredTransactions.reduce((sum, tx) => (tx.from?.type === 'bank' ? sum + (Number(tx.amount) || 0) : sum), 0);
+  const totalAmount = totalBankIn + totalBankOut;
 
   const handleExport = () => {
     const headers = ['Transaction ID', 'Type', 'From', 'To', 'Amount', 'Date', 'Status'];
@@ -134,10 +138,7 @@ const TransactionHistory: React.FC = () => {
                 className="w-full px-3 py-2 border rounded-lg bg-white"
               >
                 <option value="all">সব ধরন</option>
-                <option value="collection">সংগ্রহ</option>
-                <option value="deposit">জমা</option>
                 <option value="transfer">ট্রান্সফার</option>
-                <option value="disbursement">বিতরণ</option>
               </select>
             </div>
             
@@ -170,8 +171,12 @@ const TransactionHistory: React.FC = () => {
             <p className="text-2xl font-bold">{filteredTransactions.length}</p>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
-            <p className="text-sm text-gray-500">মোট পরিমাণ</p>
-            <p className="text-2xl font-bold text-green-600">{formatAmount(totalAmount)}</p>
+            <p className="text-sm text-gray-500">মোট ইন (ব্যাংকে আসা)</p>
+            <p className="text-2xl font-bold text-green-600">+{formatAmount(totalBankIn)}</p>
+          </div>
+          <div className="bg-white rounded-xl shadow-sm border p-4">
+            <p className="text-sm text-gray-500">মোট আউট (ব্যাংক থেকে)</p>
+            <p className="text-2xl font-bold text-red-600">−{formatAmount(totalBankOut)}</p>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <p className="text-sm text-gray-500">গড় লেনদেন</p>
@@ -190,7 +195,7 @@ const TransactionHistory: React.FC = () => {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ট্রানজেকশন আইডি</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ধরন</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">থেকে</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">থেকে</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">যে</th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">পরিমাণ</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">তারিখ</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">স্ট্যাটাস</th>
@@ -203,8 +208,8 @@ const TransactionHistory: React.FC = () => {
                       <span className="font-mono text-sm">{tx.transactionId}</span>
                     </td>
                     <td className="px-6 py-4">
-                      <span className="capitalize px-2 py-1 bg-gray-100 rounded-full text-xs">
-                        {tx.type}
+                      <span className="px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs">
+                        {TRANSACTION_TYPE_LABELS[tx.type] || tx.type}
                       </span>
                     </td>
                     <td className="px-6 py-4">
@@ -215,8 +220,13 @@ const TransactionHistory: React.FC = () => {
                       <span className="text-sm capitalize">{tx.to?.type}</span>
                       <p className="text-xs text-gray-500">{tx.to?.name}</p>
                     </td>
-                    <td className="px-6 py-4 text-right font-semibold text-green-600">
-                      {formatAmount(tx.amount)}
+                    <td className="px-6 py-4 text-right">
+                      {(() => {
+                        const isBankIn = tx.to?.type === 'bank';
+                        const color = isBankIn ? 'text-green-600' : 'text-red-600';
+                        const sign = isBankIn ? '+' : '−';
+                        return <span className={`font-semibold ${color}`}>{sign}{formatAmount(tx.amount)}</span>;
+                      })()}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500">
                       {new Date(tx.createdAt).toLocaleDateString('bn-BD')}

@@ -1,12 +1,6 @@
 // src/modules/contributions/services/memberDueService.ts
 
-import {
-  getDocs,
-  getDoc,
-  query,
-  where
-} from 'firebase/firestore';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import type { MemberDueInfo } from '../../../types';
 import {
   getNextMonth,
@@ -24,20 +18,26 @@ export const memberDueService = {
    */
   async getMemberMonthlyFee(memberId: string): Promise<number> {
     try {
-      const memberRef = collections.member(memberId);
-      const memberSnap = await getDoc(memberRef);
-      
-      if (!memberSnap.exists()) throw new Error('Member not found.');
-      
-      const memberData = memberSnap.data();
-      const shareCount = memberData?.membership?.shareCount || 1;
-      
-      const settingsRef = collections.somitySettings();
-      const settingsSnap = await getDoc(settingsRef);
-      
-      const feePerShare = Number(settingsSnap.data()?.fee?.amountPerShare);
+      const { data: memberData, error: memberError } = await supabase
+        .from('members')
+        .select('membership')
+        .eq('id', memberId)
+        .maybeSingle();
+
+      if (memberError || !memberData) throw new Error('Member not found.');
+
+      const shareCount = (memberData.membership as any)?.shareCount || 1;
+
+      const { data: settingsData, error: settingsError } = await supabase
+        .from('somity_settings')
+        .select('fee')
+        .single();
+
+      if (settingsError || !settingsData) throw new Error('Settings not found.');
+
+      const feePerShare = Number((settingsData.fee as any)?.amountPerShare);
       if (!feePerShare) throw new Error('Set the fee per share in Settings first.');
-      
+
       return shareCount * feePerShare;
     } catch (error) {
       console.error('Error getting member monthly fee:', error);
@@ -67,26 +67,24 @@ export const memberDueService = {
     monthlyFee: number;
   }> {
     try {
-      const transactionsRef = collections.contributions();
-      
-      // ✅ Flat structure - memberId field ব্যবহার
-      const q = query(
-        transactionsRef,
-        where('memberId', '==', memberId),
-        where('status', '==', 'paid')
-      );
-      const snapshot = await getDocs(q);
+      // Get all paid contributions for this member
+      const { data: contributions, error } = await supabase
+        .from('contributions')
+        .select('*')
+        .eq('member_id', memberId)
+        .eq('status', 'paid');
+
+      if (error) throw error;
 
       const allPaidMonths: { month: string; year: number }[] = [];
 
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        if (data.paidMonthsDetails && Array.isArray(data.paidMonthsDetails)) {
-          allPaidMonths.push(...data.paidMonthsDetails);
-        } else if (data.feeMonthFrom && data.feeYearFrom && data.monthsPaid) {
-          let currentMonth = data.feeMonthFrom;
-          let currentYear = data.feeYearFrom;
-          for (let i = 0; i < data.monthsPaid; i++) {
+      contributions?.forEach(data => {
+        if (data.paid_months_details && Array.isArray(data.paid_months_details)) {
+          allPaidMonths.push(...(data.paid_months_details as any[]));
+        } else if (data.fee_month_from && data.fee_year_from && data.months_paid) {
+          let currentMonth = data.fee_month_from;
+          let currentYear = data.fee_year_from;
+          for (let i = 0; i < data.months_paid; i++) {
             allPaidMonths.push({ month: currentMonth, year: currentYear });
             const next = getNextMonth(currentMonth, currentYear);
             currentMonth = next.month;
@@ -164,10 +162,14 @@ export const memberDueService = {
     try {
       const status = await this.getMemberFeeStatus(memberId, startMonth, startYear);
 
-      const memberRef = collections.member(memberId);
-      const memberSnap = await getDoc(memberRef);
-      const memberName = memberSnap.exists() ? memberSnap.data()?.fullName || '' : '';
-      const shareCount = memberSnap.exists() ? memberSnap.data()?.membership?.shareCount || 0 : 0;
+      const { data: memberData } = await supabase
+        .from('members')
+        .select('first_name, middle_name, last_name, membership')
+        .eq('id', memberId)
+        .maybeSingle();
+
+      const memberName = memberData ? [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ') : '';
+      const shareCount = (memberData?.membership as any)?.shareCount || 0;
 
       const lastPaymentDate = status.lastPaidMonth && status.lastPaidYear
         ? new Date(status.lastPaidYear, getMonthIndex(status.lastPaidMonth), 1)

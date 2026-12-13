@@ -1,13 +1,12 @@
 // src/modules/settings/components/CollectorSettings.tsx
 import React, { useState, useEffect } from 'react';
-import { 
-  Users, UserPlus, Trash2, Search, 
+import {
+  Users, UserPlus, Trash2, Search,
   CheckCircle, XCircle, Loader2, MapPin,
   Phone, Mail, Shield, AlertCircle
 } from 'lucide-react';
 import { memberService } from '../../members/services/memberService';
-import { collections } from '../../../services/firebase/firebaseCollections';
-import { updateDoc, getDocs, query, where, Timestamp } from 'firebase/firestore';
+import { supabase } from '../../../services/supabase/client';
 import { toast } from 'sonner';
 import type { SomitySettings, CollectorAssignment } from '../../../types';
 
@@ -30,7 +29,7 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedMember, setSelectedMember] = useState<SimpleMember | null>(null);
   const [loading, setLoading] = useState(false);
-  const [] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const collectorSettings = settings?.collection?.collectorSettings;
   const collectorEnabled = collectorSettings?.enabled ?? true;
@@ -74,16 +73,24 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
 
   const syncUserRoleByMemberId = async (memberId: string, role: 'collector' | 'member') => {
     try {
-      const usersQuery = query(collections.users(), where('memberId', '==', memberId));
-      const userSnapshot = await getDocs(usersQuery);
-      if (!userSnapshot.empty) {
-        await Promise.all(userSnapshot.docs.map(userDoc => updateDoc(userDoc.ref, {
-          role,
-          updatedAt: Timestamp.now(),
-        })));
+      const { data: users, error } = await supabase
+        .from('users')
+        .select('id')
+        .eq('member_id', memberId);
+
+      if (error) throw error;
+
+      if (users && users.length > 0) {
+        const updates = users.map(user =>
+          supabase
+            .from('users')
+            .update({ role, updated_at: new Date().toISOString() })
+            .eq('id', user.id)
+        );
+        await Promise.all(updates);
       }
     } catch (error) {
-      console.warn(`Could not sync role to users collection for member ${memberId}:`, error);
+      console.warn(`Could not sync role to users table for member ${memberId}:`, error);
       throw error;
     }
   };
@@ -105,12 +112,17 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
     const updatedCollectors = [...collectors, newCollector];
 
     try {
-      // 🔄 Update member's role in Firebase to 'collector'
-      const memberRef = collections.member(selectedMember.id);
-      await updateDoc(memberRef, {
-        'membership.role': 'collector',
-        'metadata.updatedAt': Timestamp.now(),
-      });
+      setSyncing(true);
+      // 🔄 Update member's role in Supabase to 'collector'
+      const { error: memberError } = await supabase
+        .from('members')
+        .update({
+          role: 'collector',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', selectedMember.id);
+
+      if (memberError) throw memberError;
 
       // 🔄 Sync the user's auth profile role if the member has a linked user account
       await syncUserRoleByMemberId(selectedMember.memberId, 'collector');
@@ -133,6 +145,8 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
     } catch (error) {
       toast.error('কালেক্টর role update করতে ব্যর্থ');
       console.error(error);
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -143,11 +157,16 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
     if (!collector) return;
 
     try {
-      const memberRef = collections.member(collector.memberId);
-      await updateDoc(memberRef, {
-        'membership.role': 'member',
-        'metadata.updatedAt': Timestamp.now(),
-      });
+      setSyncing(true);
+      const { error: memberError } = await supabase
+        .from('members')
+        .update({
+          role: 'member',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('member_number', collector.memberId);
+
+      if (memberError) throw memberError;
 
       await syncUserRoleByMemberId(collector.memberId, 'member');
 
@@ -165,11 +184,13 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
     } catch (error) {
       toast.error('কালেক্টর সরাতে ব্যর্থ');
       console.error(error);
+    } finally {
+      setSyncing(false);
     }
   };
 
   const handleToggleCollectorStatus = (collectorId: string) => {
-    const updatedCollectors = collectors.map(c => 
+    const updatedCollectors = collectors.map(c =>
       c.id === collectorId ? { ...c, isActive: !c.isActive } : c
     );
     updateSettings({
@@ -260,10 +281,10 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
           loadMembers();
           setShowAddModal(true);
         }}
-        disabled={!collectorEnabled}
+        disabled={!collectorEnabled || syncing}
         className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
       >
-        <UserPlus className="h-4 w-4" />
+        {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
         নতুন কালেক্টর যোগ করুন
       </button>
 
@@ -329,10 +350,11 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
                 </button>
                 <button
                   onClick={() => handleRemoveCollector(collector.id)}
-                  className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  disabled={syncing}
+                  className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
                   title="সরিয়ে ফেলুন"
                 >
-                  <Trash2 className="h-5 w-5" />
+                  {syncing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Trash2 className="h-5 w-5" />}
                 </button>
               </div>
             </div>

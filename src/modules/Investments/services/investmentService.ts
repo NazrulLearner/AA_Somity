@@ -1,23 +1,8 @@
 // ==========================================
-// Investment Service — Firestore CRUD
+// Investment Service — Supabase CRUD
 // ==========================================
 
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  serverTimestamp,
-  Timestamp,
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import type {
   Investment,
   InvestmentCreateInput,
@@ -25,22 +10,17 @@ import type {
   InvestmentFilters,
 } from '../types';
 
-const COLLECTION = 'investments';
+const TABLE = 'investments';
 
 // ===== Helpers =====
 
-const fromFirestore = (id: string, data: Record<string, unknown>): Investment => {
+const fromSupabase = (data: any): Investment => {
   return {
-    id,
     ...data,
-    created_date:
-      data.created_date instanceof Timestamp
-        ? data.created_date.toDate().toISOString()
-        : (data.created_date as string | undefined),
-    updated_date:
-      data.updated_date instanceof Timestamp
-        ? data.updated_date.toDate().toISOString()
-        : (data.updated_date as string | undefined),
+    id: data.id,
+    is_deleted: data.is_deleted || false,
+    created_date: data.created_at,
+    updated_date: data.updated_at,
   } as Investment;
 };
 
@@ -51,70 +31,86 @@ export const investmentService = {
    * Create new investment
    */
   async create(input: InvestmentCreateInput): Promise<Investment> {
-    const docRef = await addDoc(collection(db, COLLECTION), {
-      ...input,
-      actual_return_amount: input.actual_return_amount || 0,
-      created_date: serverTimestamp(),
-      updated_date: serverTimestamp(),
-    });
-    const created = await getDoc(docRef);
-    return fromFirestore(created.id, created.data() as Record<string, unknown>);
+    const { data, error } = await supabase
+      .from(TABLE)
+      .insert({
+        ...input,
+        actual_return_amount: input.actual_return_amount || 0,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return fromSupabase(data);
   },
 
   /**
    * For the list page: newest first, soft-deleted removed, ONE query.
-   * Safety cap of 100 documents (the society expects ~50 at most). The caller is told when the cap is hit.
-   * `is_deleted` is filtered here in code (not in the query) so older documents that
-   * do not have the field yet still show up — no backfill needed.
+   * Supabase filters by `is_deleted` directly.
    */
   async listForTable(max = 100): Promise<{ items: Investment[]; capped: boolean }> {
-    const snap = await getDocs(query(collection(db, COLLECTION), orderBy('created_date', 'desc'), limit(max)));
-    const all = snap.docs.map((d) => fromFirestore(d.id, d.data() as Record<string, unknown>));
-    return { items: all.filter((i) => !i.is_deleted), capped: snap.docs.length >= max };
+    const { data, error, count } = await supabase
+      .from(TABLE)
+      .select('*', { count: 'exact' })
+      .eq('is_deleted', false)
+      .order('created_at', { ascending: false })
+      .limit(max);
+
+    if (error) throw error;
+    const items = (data || []).map(fromSupabase);
+    return { items, capped: (data?.length || 0) >= max };
   },
 
   /**
-   * Is this reference number already used? (exact match; used to WARN, not block)
+   * Is this reference number already used?
    */
   async referenceExists(reference: string): Promise<boolean> {
     const ref = reference.trim();
     if (!ref) return false;
-    const snap = await getDocs(query(collection(db, COLLECTION), where('reference_number', '==', ref)));
-    return snap.docs.length > 0;
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select('id')
+      .eq('reference_number', ref)
+      .limit(1);
+
+    if (error) throw error;
+    return (data?.length || 0) > 0;
   },
 
   /**
    * Get investment by ID
    */
   async getById(id: string): Promise<Investment | null> {
-    const snap = await getDoc(doc(db, COLLECTION, id));
-    if (!snap.exists()) return null;
-    return fromFirestore(snap.id, snap.data() as Record<string, unknown>);
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error) {
+        if (error.code === 'PGRST116') return null;
+        throw error;
+    }
+    return fromSupabase(data);
   },
 
   /**
    * List all investments with optional filters
    */
   async list(filters?: InvestmentFilters): Promise<Investment[]> {
-    const constraints: Parameters<typeof query>[1][] = [];
+    let query = supabase.from(TABLE).select('*').eq('is_deleted', false);
 
-    if (filters?.status) {
-      constraints.push(where('status', '==', filters.status));
-    }
-    if (filters?.category) {
-      constraints.push(where('category', '==', filters.category));
-    }
+    if (filters?.status) query = query.eq('status', filters.status);
+    if (filters?.category) query = query.eq('category', filters.category);
 
-    constraints.push(orderBy('created_date', 'desc'));
+    query = query.order('created_at', { ascending: false });
 
-    const q = query(collection(db, COLLECTION), ...constraints);
-    const snap = await getDocs(q);
+    const { data, error } = await query;
+    if (error) throw error;
 
-    let results = snap.docs.map((d) =>
-      fromFirestore(d.id, d.data() as Record<string, unknown>)
-    );
+    let results = (data || []).map(fromSupabase);
 
-    // Client-side filter for search
+    // Client-side filter for search (Supabase full-text search would be better, but this matches original logic)
     if (filters?.search) {
       const s = filters.search.toLowerCase();
       results = results.filter(
@@ -126,16 +122,9 @@ export const investmentService = {
       );
     }
 
-    // Client-side filter for structure, role, risk
-    if (filters?.structure) {
-      results = results.filter((i) => i.investment_structure === filters.structure);
-    }
-    if (filters?.role) {
-      results = results.filter((i) => i.somity_role === filters.role);
-    }
-    if (filters?.risk) {
-      results = results.filter((i) => i.risk_level === filters.risk);
-    }
+    if (filters?.structure) results = results.filter((i) => i.investment_structure === filters.structure);
+    if (filters?.role) results = results.filter((i) => i.somity_role === filters.role);
+    if (filters?.risk) results = results.filter((i) => i.risk_level === filters.risk);
 
     return results;
   },
@@ -144,26 +133,41 @@ export const investmentService = {
    * Update investment
    */
   async update(id: string, input: InvestmentUpdateInput): Promise<void> {
-    await updateDoc(doc(db, COLLECTION, id), {
-      ...input,
-      updated_date: serverTimestamp(),
-    });
+    const { error } = await supabase
+      .from(TABLE)
+      .update({
+        ...input,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id);
+
+    if (error) throw error;
   },
 
   /**
-   * Delete investment
+   * Delete investment (Soft Delete per project conventions)
    */
   async remove(id: string): Promise<void> {
-    await deleteDoc(doc(db, COLLECTION, id));
+    const { error } = await supabase
+      .from(TABLE)
+      .update({ is_deleted: true, deleted_at: new Date().toISOString() })
+      .eq('id', id);
+
+    if (error) throw error;
   },
 
   /**
    * Update status only
    */
   async updateStatus(id: string, status: Investment['status']): Promise<void> {
-    await updateDoc(doc(db, COLLECTION, id), {
-      status,
-      updated_date: serverTimestamp(),
-    });
+    const { error } = await supabase
+      .from(TABLE)
+      .update({
+        status,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id);
+
+    if (error) throw error;
   },
 };

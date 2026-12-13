@@ -4,13 +4,12 @@
 // • !canEdit → pure read-only display, কোনো Edit button নেই
 // • Membership / Financial / Verification / System Metadata — system-managed, কখনো edit হয় না
 import React, { useEffect, useState } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
 import {
   User, Phone, Mail, Building2, Users, Star, Pencil, CreditCard, Heart,
   Briefcase, MapPin, Calendar, ShieldCheck, IdCard, Home, Banknote, Shield,
   CheckCircle, Clock, FileText, Trash2, Save, X, Lock, Camera,
 } from 'lucide-react';
-import { collections } from '../../../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../../../services/supabase/client';
 import type { MemberProfileFullData } from '../../../types/profile';
 import { formatDateBD, formatDateTimeBD, getInitials, getRoleBadge, formatCurrency } from '../helpers';
 import { memberService } from '../../../services/memberService';
@@ -279,12 +278,25 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
   useEffect(() => {
     const uid = p.updatedBy;
     if (!uid || uid === 'system') return;
-    getDoc(doc(collections.users(), uid))
-      .then((snap) => {
-        const u: any = snap.exists() ? snap.data() : null;
-        setEditedByName(u?.fullName || u?.firstName || '');
-      })
-      .catch(() => setEditedByName(''));
+    const fetchName = async () => {
+      try {
+        // `users` has no name columns; resolve the editor's display name via
+        // `members` (members.user_id -> users.id) using the canonical 3 name fields.
+        const { data } = await supabase
+          .from('members')
+          .select('first_name, middle_name, last_name')
+          .eq('user_id', uid)
+          .maybeSingle();
+        if (data) {
+          setEditedByName([data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' '));
+        } else {
+          setEditedByName('');
+        }
+      } catch {
+        setEditedByName('');
+      }
+    };
+    fetchName();
   }, [p.updatedBy]);
 
   const set = (patch: Partial<EditState>) => setDraft((d) => ({ ...d, ...patch }));
@@ -354,7 +366,7 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
           sameAsPresent: draft.sameAsPresent === 'yes',
         },
       };
-      await memberService.updateMember(data.memberId, updateData, user?.uid || 'system');
+      await memberService.updateMember(data.memberId, updateData);
       if (photoFile) {
         await memberService.updateMemberPhoto(data.memberId, photoFile, user?.uid || 'system');
       }

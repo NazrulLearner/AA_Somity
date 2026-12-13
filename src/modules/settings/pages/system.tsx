@@ -1,11 +1,10 @@
 // src/pages/settings/system.tsx
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { doc, getDoc, updateDoc, collection, getDocs } from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import { toast } from 'sonner';
-import { 
-  Loader2, Save, AlertTriangle, FileText, Archive, Download, Shield, Settings, Users, DollarSign, 
+import {
+  Loader2, Save, AlertTriangle, FileText, Archive, Download, Shield, Settings, Users, DollarSign,
   TrendingUp, Database, Zap, Power, Eye
 } from 'lucide-react';
 
@@ -81,17 +80,21 @@ const SystemSettings: React.FC = () => {
 
   const loadSettings = async () => {
     if (!somityInfo?.id) return;
-    
+
     try {
       setLoading(true);
-      const settingsRef = doc(db, 'somity_settings', 'config');
-      const snapshot = await getDoc(settingsRef);
-      
-      if (snapshot.exists()) {
-        const data = snapshot.data();
-        if (data.settings?.system) {
-          setSettings({ ...defaultSettings, ...data.settings.system });
-        }
+      const { data, error } = await supabase
+        .from('somity_settings')
+        .select('system')
+        .eq('id', 'config')
+        .single();
+
+      if (error && error.code !== 'PGRST116') {
+        throw error;
+      }
+
+      if (data && data.system) {
+        setSettings({ ...defaultSettings, ...data.system });
       }
     } catch (error) {
       console.error('Error loading system settings:', error);
@@ -103,21 +106,28 @@ const SystemSettings: React.FC = () => {
 
   const saveSettings = async () => {
     if (!somityInfo?.id) return;
-    
+
     setSaving(true);
     try {
-      const settingsRef = doc(db, 'somity_settings', 'config');
-      await updateDoc(settingsRef, {
-        'settings.system': {
-          dataExport: settings.dataExport,
-          dataRetention: settings.dataRetention,
-          performance: settings.performance,
-          maintenance: settings.maintenance,
-          auditLog: settings.auditLog,
-          updatedAt: new Date(),
-          updatedBy: user?.uid
-        }
-      });
+      const now = new Date().toISOString();
+      const { error } = await supabase
+        .from('somity_settings')
+        .update({
+          system: {
+            dataExport: settings.dataExport,
+            dataRetention: settings.dataRetention,
+            performance: settings.performance,
+            maintenance: settings.maintenance,
+            auditLog: settings.auditLog,
+            updatedAt: now,
+            updatedBy: user?.uid
+          },
+          updated_at: now,
+          updated_by: user?.uid
+        })
+        .eq('id', 'config');
+
+      if (error) throw error;
       toast.success('✅ সিস্টেম সেটিংস সেভ হয়েছে!');
     } catch (error: any) {
       console.error('Error saving settings:', error);
@@ -131,125 +141,165 @@ const SystemSettings: React.FC = () => {
     setSettings(prev => ({ ...prev, ...updates }));
   };
 
-
-// এই ফাংশনটি আপডেট করুন (handleManualExport ফাংশনের ভিতরে)
-
   const handleManualExport = async () => {
-  if (!somityInfo) return;
-  
-  if (settings.dataExport.exportDataTypes.length === 0) {
-    toast.error('কমপক্ষে একটি ডাটা টাইপ সিলেক্ট করুন');
-    return;
-  }
-  
-  setExporting(true);
-  toast.info('ডাটা এক্সপোর্ট শুরু হচ্ছে...');
-  
-  try {
-    const dataToExport: Record<string, any[]> = {};
-    let totalRecords = 0;
-    
-    // Members data
-    if (settings.dataExport.exportDataTypes.includes('members')) {
-      const membersSnap = await getDocs(collection(db, 'members'));
-      dataToExport.members = membersSnap.docs.map(doc => ({
-        memberId: doc.data().memberId,
-        fullName: doc.data().fullName,
-        phone: doc.data().phone,
-        email: doc.data().email,
-        joinDate: doc.data().membership?.dateOfJoin,
-        status: doc.data().membership?.status,
-        shares: doc.data().membership?.shareCount
-      }));
-      totalRecords += dataToExport.members.length;
+    if (!somityInfo) return;
+
+    if (settings.dataExport.exportDataTypes.length === 0) {
+      toast.error('কমপক্ষে একটি ডাটা টাইপ সিলেক্ট করুন');
+      return;
     }
-    
-    // Fees data
-    if (settings.dataExport.exportDataTypes.includes('fees')) {
-      const feesSnap = await getDocs(collection(db, 'contributions'));
-      dataToExport.fees = feesSnap.docs.map(doc => ({
-        receiptId: doc.data().receiptId,
-        memberName: doc.data().memberName,
-        amount: doc.data().feeAmount,
-        paymentDate: doc.data().paymentDate?.toDate?.() || doc.data().paymentDate,
-        type: doc.data().feeType
-      }));
-      totalRecords += dataToExport.fees.length;
-    }
-    
-    // Loans data
-    if (settings.dataExport.exportDataTypes.includes('loans')) {
-      const loansSnap = await getDocs(collection(db, 'loans'));
-      dataToExport.loans = loansSnap.docs.map(doc => ({
-        loanId: doc.data().loanId,
-        memberName: doc.data().memberName,
-        amount: doc.data().loanAmount,
-        interest: doc.data().interestRate,
-        status: doc.data().status,
-        duration: doc.data().duration
-      }));
-      totalRecords += dataToExport.loans.length;
-    }
-    
-    // Create CSV content
-    let csvContent = `"Export from ${somityInfo.name}"\n`;
-    csvContent += `"Date: ${new Date().toLocaleString()}"\n`;
-    csvContent += `"Total Records: ${totalRecords}"\n\n`;
-    
-    for (const [type, data] of Object.entries(dataToExport)) {
-      if (data.length === 0) continue;
-      
-      csvContent += `\n"=== ${type.toUpperCase()} DATA ===\n`;
-      const headers = Object.keys(data[0]);
-      csvContent += headers.join(',') + '\n';
-      
-      for (const item of data) {
-        const row = headers.map(h => {
-          const val = item[h];
-          if (val === undefined || val === null) return '""';
-          if (val instanceof Date) return `"${val.toLocaleDateString()}"`;
-          return `"${String(val).replace(/"/g, '""')}"`;
-        }).join(',');
-        csvContent += row + '\n';
-      }
-    }
-    
-    // Download file
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${somityInfo.name}_backup_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    
-    // ✅ FIX: Update lastExport date in settings
-    const newLastExport = new Date();
-    updateSettings({
-      dataExport: {
-        ...settings.dataExport,
-        lastExport: newLastExport
-      }
-    });
-    
-    // ✅ Also save to Firebase
+
+    setExporting(true);
+    toast.info('ডাটা এক্সপোর্ট শুরু হচ্ছে...');
+
     try {
-      const settingsRef = doc(db, 'somity_settings', 'config');
-      await updateDoc(settingsRef, {
-        'settings.system.dataExport.lastExport': newLastExport
+      const dataToExport: Record<string, any[]> = {};
+      let totalRecords = 0;
+
+      // Members data
+      if (settings.dataExport.exportDataTypes.includes('members')) {
+        const { data: membersData, error: membersError } = await supabase
+          .from('members')
+          .select('member_number, name, phone, email, join_date, status');
+
+        if (membersError) throw membersError;
+
+        dataToExport.members = (membersData || []).map(m => ({
+          memberId: m.member_number,
+          fullName: m.name,
+          phone: m.phone,
+          email: m.email,
+          joinDate: m.join_date,
+          status: m.status,
+          shares: 0 // Share count not in current schema
+        }));
+        totalRecords += dataToExport.members.length;
+      }
+
+      // Fees data
+      if (settings.dataExport.exportDataTypes.includes('fees')) {
+        const { data: feesData, error: feesError } = await supabase
+          .from('contributions')
+          .select('id, member_id, amount, month, year, date, type');
+
+        if (feesError) throw feesError;
+
+        // We'll need member names - let's fetch them separately
+        const { data: membersMap } = await supabase
+          .from('members')
+          .select('id, first_name, middle_name, last_name')
+          .in('id', (feesData || []).map(f => f.member_id));
+
+        const memberNames = new Map((membersMap || []).map(m => [m.id, [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')]));
+
+        dataToExport.fees = (feesData || []).map(doc => ({
+          receiptId: doc.id,
+          memberName: memberNames.get(doc.member_id) || 'Unknown',
+          amount: doc.amount,
+          paymentDate: doc.date,
+          type: doc.type
+        }));
+        totalRecords += dataToExport.fees.length;
+      }
+
+      // Loans data
+      if (settings.dataExport.exportDataTypes.includes('loans')) {
+        const { data: loansData, error: loansError } = await supabase
+          .from('loans')
+          .select('id, member_id, principal_amount, interest_rate, status, duration_months');
+
+        if (loansError) throw loansError;
+
+        // Fetch member names
+        const { data: loanMembers } = await supabase
+          .from('members')
+          .select('id, first_name, middle_name, last_name')
+          .in('id', (loansData || []).map(l => l.member_id));
+
+        const loanMemberNames = new Map((loanMembers || []).map(m => [m.id, [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')]));
+
+        dataToExport.loans = (loansData || []).map(doc => ({
+          loanId: doc.id,
+          memberName: loanMemberNames.get(doc.member_id) || 'Unknown',
+          amount: doc.principal_amount,
+          interest: doc.interest_rate,
+          status: doc.status,
+          duration: doc.duration_months
+        }));
+        totalRecords += dataToExport.loans.length;
+      }
+
+      // Create CSV content
+      let csvContent = `"Export from ${somityInfo.name}"\n`;
+      csvContent += `"Date: ${new Date().toLocaleString()}"\n`;
+      csvContent += `"Total Records: ${totalRecords}"\n\n`;
+
+      for (const [type, data] of Object.entries(dataToExport)) {
+        if (data.length === 0) continue;
+
+        csvContent += `\n"=== ${type.toUpperCase()} DATA ===\n`;
+        const headers = Object.keys(data[0]);
+        csvContent += headers.join(',') + '\n';
+
+        for (const item of data) {
+          const row = headers.map(h => {
+            const val = item[h];
+            if (val === undefined || val === null) return '""';
+            if (val instanceof Date) return `"${val.toLocaleDateString()}"`;
+            return `"${String(val).replace(/"/g, '""')}"`;
+          }).join(',');
+          csvContent += row + '\n';
+        }
+      }
+
+      // Download file
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${somityInfo.name}_backup_${new Date().toISOString().split('T')[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      // ✅ FIX: Update lastExport date in settings
+      const newLastExport = new Date();
+      updateSettings({
+        dataExport: {
+          ...settings.dataExport,
+          lastExport: newLastExport
+        }
       });
-    } catch (err) {
-      console.error('Error saving lastExport date:', err);
+
+      // ✅ Also save to Supabase
+      try {
+        const { error } = await supabase
+          .from('somity_settings')
+          .update({
+            system: {
+              ...settings,
+              dataExport: {
+                ...settings.dataExport,
+                lastExport: newLastExport
+              }
+            },
+            updated_at: new Date().toISOString(),
+            updated_by: user?.uid
+          })
+          .eq('id', 'config');
+
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error saving lastExport date:', err);
+      }
+
+      toast.success(`✅ ${totalRecords} রেকর্ড এক্সপোর্ট হয়েছে!`);
+    } catch (error) {
+      console.error('Error exporting data:', error);
+      toast.error('এক্সপোর্ট করতে সমস্যা হয়েছে');
+    } finally {
+      setExporting(false);
     }
-    
-    toast.success(`✅ ${totalRecords} রেকর্ড এক্সপোর্ট হয়েছে!`);
-  } catch (error) {
-    console.error('Error exporting data:', error);
-    toast.error('এক্সপোর্ট করতে সমস্যা হয়েছে');
-  } finally {
-    setExporting(false);
-  }
- };
+  };
 
   const tabs = [
     { id: 'export', label: '📥 ডাটা এক্সপোর্ট', icon: <Download className="h-4 w-4" /> },

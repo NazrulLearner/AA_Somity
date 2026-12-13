@@ -5,12 +5,12 @@ import type { ProfileKPI, MemberProfileFullData } from '../../../types/profile';
 import { formatCurrency } from '../helpers';
 
 interface Props {
-  personal: { shares: number; fullName: string };
+  personal: { shareCount?: number; fullName: string };
   kpis: ProfileKPI;
   fees: Array<{ amount: number; status: string }>;
   financing: Array<{ status: string; remainingBalance?: number }>;
   savings: MemberProfileFullData['savings'];
-  claims: Array<{ id: string; amount: number; status: string }>;
+  claims: Array<{ claimId: string; totalAmount: number; status: string }>;
 }
 
 const Kpi: React.FC<{ label: string; value: string; sub: string; Icon: LucideIcon; tone: string }> =
@@ -29,15 +29,15 @@ const SelfKpiCards: React.FC<Props> = ({ personal, kpis, fees, financing, saving
   const paidFees = fees.filter((f) => f.status === 'approved');
   const totalFees = paidFees.reduce((s, f) => s + f.amount, 0);
   const activeLoan = financing.find((l) => l.status === 'active');
-  const pendingClaims = claims.filter((c) => c.status === 'pending').reduce((s, c) => s + c.amount, 0);
+  const pendingClaimsAmount = claims.filter((c) => c.status === 'pending').reduce((s, c) => s + c.totalAmount, 0);
 
   return (
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Kpi Icon={Banknote} tone="bg-green-50 text-green-700" label="My Savings" value={formatCurrency(kpis.contributionBalance)} sub="Total deposits with shares" />
-      <Kpi Icon={Receipt} tone="bg-blue-50 text-blue-700" label="My Shares" value={`${personal.shares} pcs`} sub={`Value ${formatCurrency(savings.totalShareCapital)}`} />
+      <Kpi Icon={Receipt} tone="bg-blue-50 text-blue-700" label="My Shares" value={`${personal.shareCount ?? 0} pcs`} sub={`Value ${formatCurrency(savings.totalShareCapital)}`} />
       <Kpi Icon={AlertCircle} tone="bg-red-50 text-red-700" label="Due Fee" value={formatCurrency(kpis.dueAmount)} sub={
-        pendingClaims > 0
-          ? `Another ${formatCurrency(pendingClaims)} under review`
+        pendingClaimsAmount > 0
+          ? `Another ${formatCurrency(pendingClaimsAmount)} under review`
           : 'Can claim'
       } />
       <Kpi Icon={Landmark} tone="bg-amber-50 text-amber-700" label="Loan Due" value={formatCurrency(kpis.loanBalance)} sub={

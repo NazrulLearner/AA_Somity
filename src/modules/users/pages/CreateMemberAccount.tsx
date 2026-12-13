@@ -2,9 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { createUserWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
-import { doc, setDoc, updateDoc, Timestamp } from 'firebase/firestore';
-import { auth, db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import { memberService } from '../../members/services/memberService';
 import { ShieldCheck, Mail, Lock, ArrowLeft, CheckCircle2, Loader2, UserCircle, AlertCircle } from 'lucide-react';
 
@@ -88,62 +86,55 @@ export default function CreateMemberAccount() {
     setErrorMessage('');
 
     try {
-      const now = Timestamp.now();
+      const now = new Date().toISOString();
       const tempPw = generateTempPassword();
       setTempPassword(tempPw);
 
-      // ── CLOUD FUNCTION MIGRATION MARKER ──
-      // TODO: CLOUD FUNCTION MIGRATION
-      //   Why: This flow creates a Firebase Auth user, writes a users doc,
-      //        updates a members doc, and sends a reset email — all client-side
-      //        with no server-side authorization enforcement or audit trail.
-      //   What it does now: Runs each step sequentially from the browser using
-      //        the default auth instance (same as Admin's session).
-      //   CF replaces: A callable HTTPS Cloud Function that validates admin
-      //        session, creates the auth user + users doc + members update
-      //        atomically, logs an admin_action audit entry, and sends the
-      //        welcome/reset email server-side.
-      //   Remove when: replace body with functions.httpsCallable('createMemberAccount');
-      //                delete direct auth/ and firestore/ imports below.
-
-      // Create Firebase Auth user with temporary password
-      const { user: newUser } = await createUserWithEmailAndPassword(auth, email, tempPw);
-
-      // Write AppUser document
-      await setDoc(doc(db, 'users', newUser.uid), {
-        uid: newUser.uid,
+      // Create Auth User
+      const { data: authData, error: authError } = await supabase.auth.signUp({
         email,
-        fullName: selectedMember.fullName,
-        phone: selectedMember.phone || '',
-        role: 'member' as const,
-        memberId: selectedMember.memberId,
-        status: 'active',
-        createdAt: now,
-        lastLoginAt: now,
-        updatedAt: now,
+        password: tempPw,
       });
 
-      // Update member document with uid
-      const memberRef = doc(db, 'members', selectedMember.memberId);
-      await updateDoc(memberRef, {
-        uid: newUser.uid,
-        hasLoginAccount: true,
-        loginEmail: email,
-        'metadata.updatedAt': now,
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('User creation failed');
+
+      const uid = authData.user.id;
+
+      // Write User doc
+      const { error: userError } = await supabase
+        .from('users')
+        .insert({
+          id: uid,
+          email,
+          role: 'member',
+          somity_id: 'default', // TODO: Fetch from config
+          created_at: now,
+          updated_at: now,
+          is_active: true,
+        });
+
+      if (userError) throw userError;
+
+      // Update Member doc — link the member to the new auth user
+      await supabase
+        .from('members')
+        .update({ user_id: uid, updated_at: now })
+        .eq('id', selectedMember.id);
+
+      // Send password reset
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`,
       });
 
-      // Send password reset link so member sets their own permanent password
-      await sendPasswordResetEmail(auth, email);
+      if (resetError) throw resetError;
 
       setState('sent');
-    } catch (err: unknown) {
+    } catch (err: any) {
       console.error('CreateMemberAccount error:', err);
-      const errorObj = err as { code?: string; message?: string };
       let msg = 'অ্যাকাউন্ট তৈরি করতে সমস্যা। আবার চেষ্টা করুন।';
-      if (errorObj.code === 'auth/email-already-in-use') msg = 'এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে।';
-      else if (errorObj.code === 'auth/weak-password') msg = 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।';
-      else if (errorObj.code === 'auth/invalid-email') msg = 'সঠিক ইমেল ঠিকানা দিন।';
-      else if (errorObj.code === 'auth/too-many-requests') msg = 'অনেকবার চেষ্টা করেছেন। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+      if (err.message?.includes('already registered')) msg = 'এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে।';
+      else if (err.message?.includes('weak password')) msg = 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।';
       setErrorMessage(msg);
       setState('error');
     }

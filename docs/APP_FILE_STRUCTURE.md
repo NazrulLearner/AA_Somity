@@ -1,7 +1,7 @@
-# Al Amin Somity — Complete App File Structure Directory
+# Al Amin Somity — App File Structure
 
-> **Generated on:** 2026-12-09  
-> **Scope:** Full codebase file, folder, components, context, services, and configuration tree.
+> **Updated on:** 2026-12-10
+> **Scope:** Only files that exist in and are used by the running app. Markdown / documentation files are intentionally not listed.
 
 ---
 
@@ -15,11 +15,6 @@
 ├── .gitignore
 ├── .vscode/
 │   └── settings.json
-├── CLAUDE.md
-├── COLLECTOR_CHANGES_SUMMARY.md
-├── COLLECTOR_ROLE_DOCUMENTATION.md
-├── COLLECTOR_USAGE_GUIDE.md
-├── README.md
 ├── build-check.txt
 ├── dist/                  # build output (gitignored)
 ├── eslint.config.js
@@ -47,43 +42,15 @@
 ├── tailwind.config.js
 ├── test-navigation-links.cjs
 ├── test-public-routes.cjs
-├── tsconfig.app.tsbuildinfo
-├── tsconfig.json
 ├── tsconfig.app.json
+├── tsconfig.json
 ├── tsconfig.node.json
 └── vite.config.ts
 ```
 
 ---
 
-## 2. Documentation (`docs/`)
-
-```text
-docs/
-├── ADD_MEMBER_AUDIT_FINDINGS.md
-├── APP_FILE_STRUCTURE.md
-├── BUSINESS_RULES.md
-├── COLLECTION_INVENTORY.md
-├── DATA_MODEL.md
-├── DECISIONS.md
-├── FINANCIAL_LEDGER_DESIGN.md
-├── FINDINGS.md
-├── MASTER_PLAN.md
-├── MIGRATION_PLAN.md
-├── MODULE_AUDIT.md
-├── MODULE_SIDEBAR_AUDIT_REPORT.md
-├── MPDESIGN_EXTRACT_ANALYSIS.md
-├── PLAN_RECONCILIATION.md
-├── PROGRESS.md
-├── ROLE_PERMISSION_MATRIX.md
-├── SECURITY_AUDIT.md
-├── SECURITY_RULES_PLAN.md
-└── SETTINGS_MATRIX.md
-```
-
----
-
-## 3. Firebase Cloud Functions (`functions/`)
+## 2. Firebase Cloud Functions (`functions/`)
 
 ```text
 functions/
@@ -101,7 +68,7 @@ functions/
 
 ---
 
-## 4. Source Core (`src/`)
+## 3. Source Core (`src/`)
 
 ```text
 src/
@@ -143,14 +110,14 @@ src/
 │   │   │   ├── BankInfoFields.tsx
 │   │   │   └── Pagination.tsx
 │   │   └── ui/
-│       │   ├── button.tsx
-│       │   ├── card.tsx
-│       │   ├── checkbox.tsx
-│       │   ├── Input.tsx
-│       │   ├── label.tsx
-│       │   ├── select.tsx
-│       │   ├── switch.tsx
-│       │   └── tabs.tsx
+│   │       ├── button.tsx
+│   │       ├── card.tsx
+│   │       ├── checkbox.tsx
+│   │       ├── Input.tsx
+│   │       ├── label.tsx
+│   │       ├── select.tsx
+│   │       ├── switch.tsx
+│   │       └── tabs.tsx
 │   ├── data/
 │   │   ├── bangladesh.json
 │   │   ├── divisions.json
@@ -201,9 +168,9 @@ src/
 
 ---
 
-## 5. Feature Modules (`src/modules/`)
+## 4. Feature Modules (`src/modules/`)
 
-### 5.1 Assets Module (`src/modules/assets/`)
+### 4.1 Assets Module (`src/modules/assets/`)
 ```text
 src/modules/assets/
 ├── constants/
@@ -211,23 +178,17 @@ src/modules/assets/
 │   └── assetCategories.ts
 ├── menu.ts
 ├── pages/
+│   ├── AssetCategories.tsx
+│   ├── AssetsHistory.tsx
 │   ├── AssetsRegister.tsx
-│   ├── BankAccounts.tsx
-│   ├── CapitalFlowPage.tsx
-│   ├── CashManagement.tsx
-│   ├── ExpensePage.tsx
-│   ├── FinancialReports.tsx
-│   ├── IncomePage.tsx
-│   ├── index.tsx
-│   ├── ProfitLossPage.tsx
-│   └── WealthSummary.tsx
+│   └── index.tsx
 ├── permissions.ts
 ├── routes.tsx
 └── types/
     └── assets.types.ts
 ```
 
-### 5.2 Auth Module (`src/modules/auth/`)
+### 4.2 Auth Module (`src/modules/auth/`)
 ```text
 src/modules/auth/
 ├── hooks/
@@ -241,7 +202,7 @@ src/modules/auth/
     └── authService.ts
 ```
 
-### 5.3 Bank Transactions Module (`src/modules/bank-transactions/`)
+### 4.3 Bank Transactions Module (`src/modules/bank-transactions/`)
 ```text
 src/modules/bank-transactions/
 ├── hooks/
@@ -251,7 +212,7 @@ src/modules/bank-transactions/
     └── bankTransactionService.ts
 ```
 
-### 5.4 Business Module (`src/modules/business/`)
+### 4.4 Business Module (`src/modules/business/`)
 ```text
 src/modules/business/
 ├── components/
@@ -276,7 +237,7 @@ src/modules/business/
     └── businessHelpers.ts
 ```
 
-### 5.5 Cashier Module (`src/modules/cashier/`)
+### 4.5 Cashier Module (`src/modules/cashier/`)
 ```text
 src/modules/cashier/
 ├── menu.ts
@@ -291,7 +252,7 @@ src/modules/cashier/
 └── routes.tsx
 ```
 
-### 5.6 Communication Module (`src/modules/communication/`)
+### 4.6 Communication Module (`src/modules/communication/`)
 ```text
 src/modules/communication/
 ├── menu.ts
@@ -304,7 +265,7 @@ src/modules/communication/
 └── routes.tsx
 ```
 
-### 5.7 Contributions Module (`src/modules/contributions/`)
+### 4.7 Contributions Module (`src/modules/contributions/`)
 ```text
 src/modules/contributions/
 ├── components/
@@ -352,25 +313,7 @@ src/modules/contributions/
     └── claimRoles.ts
 ```
 
-### 5.8 Deposits Module (`src/modules/deposits/`)
-```text
-src/modules/deposits/
-├── components/
-│   └── DataUnavailableBanner.tsx
-├── menu.ts
-├── pages/
-│   ├── DepositEntry.tsx
-│   ├── DepositHistory.tsx
-│   └── index.tsx
-├── permissions.ts
-├── routes.tsx
-├── services/
-│   └── depositService.ts
-└── types/
-    └── deposit.types.ts
-```
-
-### 5.9 Dashboards Module (`src/modules/dashboards/`)
+### 4.8 Dashboards Module (`src/modules/dashboards/`)
 ```text
 src/modules/dashboards/
 ├── components/
@@ -389,7 +332,25 @@ src/modules/dashboards/
 └── routes.tsx
 ```
 
-### 5.10 Financing Module (`src/modules/financing/`)
+### 4.9 Deposits Module (`src/modules/deposits/`)
+```text
+src/modules/deposits/
+├── components/
+│   └── DataUnavailableBanner.tsx
+├── menu.ts
+├── pages/
+│   ├── DepositEntry.tsx
+│   ├── DepositHistory.tsx
+│   └── index.tsx
+├── permissions.ts
+├── routes.tsx
+├── services/
+│   └── depositService.ts
+└── types/
+    └── deposit.types.ts
+```
+
+### 4.10 Financing Module (`src/modules/financing/`)
 ```text
 src/modules/financing/
 ├── components/
@@ -455,13 +416,33 @@ src/modules/financing/
     └── schemaValidator.ts
 ```
 
-### 5.11 Investments Module (`src/modules/Investments/`)
+### 4.11 Financial Reports Module (`src/modules/finreports/`)
+```text
+src/modules/finreports/
+├── constants/
+│   └── financeCategories.ts
+├── menu.ts
+├── pages/
+│   ├── CapitalFlow.tsx
+│   ├── FinanceOverview.tsx
+│   ├── FinancialReports.tsx
+│   ├── GeneralLedger.tsx
+│   ├── IncomeExpenseReports.tsx
+│   ├── JournalAdjustments.tsx
+│   ├── ProfitLoss.tsx
+│   ├── Reconciliation.tsx
+│   └── WealthSummary.tsx
+├── permissions.ts
+├── routes.tsx
+└── types/
+    └── finance.types.ts
+```
+
+### 4.12 Investments Module (`src/modules/Investments/`)
 ```text
 src/modules/Investments/
-├── INVESTMENT_MODULE_NOTES.md
 ├── investments.css
 ├── firestore.rules.template
-├── tailwind-tokens.optional.md
 ├── menu.ts
 ├── permissions.ts
 ├── routes.tsx
@@ -517,14 +498,13 @@ src/modules/Investments/
     └── investmentValidation.ts
 ```
 
-### 5.12 Members Module (`src/modules/members/`)
+### 4.13 Members Module (`src/modules/members/`)
 ```text
 src/modules/members/
 ├── components/
 │   ├── addMember/
 │   │   └── AddressSelect.tsx
 │   ├── memberList/
-│   │   ├── EditMember.tsx
 │   │   ├── MemberTable.tsx
 │   │   ├── SearchFilter.tsx
 │   │   └── StatisticsCards.tsx
@@ -585,7 +565,7 @@ src/modules/members/
     └── memberExport.ts
 ```
 
-### 5.13 Public Module (`src/modules/public/`)
+### 4.14 Public Module (`src/modules/public/`)
 ```text
 src/modules/public/
 ├── components/
@@ -612,7 +592,7 @@ src/modules/public/
     └── index.ts
 ```
 
-### 5.14 Reports Module (`src/modules/reports/`)
+### 4.15 Reports Module (`src/modules/reports/`)
 ```text
 src/modules/reports/
 ├── menu.ts
@@ -626,7 +606,7 @@ src/modules/reports/
 └── routes.tsx
 ```
 
-### 5.15 Settings Module (`src/modules/settings/`)
+### 4.16 Settings Module (`src/modules/settings/`)
 ```text
 src/modules/settings/
 ├── components/
@@ -638,7 +618,6 @@ src/modules/settings/
 │   ├── GeneralSettings.tsx
 │   ├── InvestmentSettings.tsx
 │   ├── IslamicFinanceSettings.tsx
-│   ├── MemberSettings.tsx
 │   ├── ReportSettings.tsx
 │   ├── SecuritySettings.tsx
 │   ├── ShareSettings.tsx
@@ -664,7 +643,7 @@ src/modules/settings/
 └── routes.tsx
 ```
 
-### 5.16 Super Admin Module (`src/modules/super-admin/`)
+### 4.17 Super Admin Module (`src/modules/super-admin/`)
 ```text
 src/modules/super-admin/
 ├── menu.ts
@@ -679,7 +658,7 @@ src/modules/super-admin/
 └── routes.tsx
 ```
 
-### 5.17 Support Module (`src/modules/support/`)
+### 4.18 Support Module (`src/modules/support/`)
 ```text
 src/modules/support/
 ├── menu.ts
@@ -691,7 +670,7 @@ src/modules/support/
 └── routes.tsx
 ```
 
-### 5.18 Teams Module (`src/modules/teams/`)
+### 4.19 Teams Module (`src/modules/teams/`)
 ```text
 src/modules/teams/
 ├── menu.ts
@@ -706,7 +685,7 @@ src/modules/teams/
     └── team.ts
 ```
 
-### 5.19 Treasury Module (`src/modules/treasury/`)
+### 4.20 Treasury Module (`src/modules/treasury/`)
 ```text
 src/modules/treasury/
 ├── components/
@@ -742,7 +721,7 @@ src/modules/treasury/
     └── transfer.types.ts
 ```
 
-### 5.20 Users Module (`src/modules/users/`)
+### 4.21 Users Module (`src/modules/users/`)
 ```text
 src/modules/users/
 ├── menu.ts

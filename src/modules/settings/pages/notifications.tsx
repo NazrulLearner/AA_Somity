@@ -1,10 +1,9 @@
 // src/pages/settings/notifications.tsx
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
+import { supabase } from '../../../services/supabase/client';
 import { toast } from 'sonner';
-import { Loader2, Bell, Mail, Phone, Globe, Calendar, AlertCircle, 
+import { Loader2, Bell, Mail, Phone, Globe, Calendar, AlertCircle,
   CheckCircle, CreditCard, Users, FileText, TrendingUp, BellOff, Save } from 'lucide-react';
 
 interface NotificationSettings {
@@ -80,23 +79,29 @@ const Notifications: React.FC = () => {
       setLoading(false);
       return;
     }
-    
+
     try {
       setLoading(true);
-      const settingsRef = doc(db, 'users', user.uid, 'settings', 'notifications');
-      const snapshot = await getDoc(settingsRef);
-      
-      if (snapshot.exists()) {
-        const loadedSettings = { ...defaultSettings, ...snapshot.data() };
+      const { data, error } = await supabase
+        .from('users')
+        .select('notification_settings')
+        .eq('id', user.uid)
+        .single();
+
+      if (error && error.code !== 'PGRST116') {
+        throw error;
+      }
+
+      if (data && data.notification_settings) {
+        const loadedSettings = { ...defaultSettings, ...data.notification_settings };
         setSettings(loadedSettings);
         setOriginalSettings(loadedSettings);
       } else {
-        // Document doesn't exist, create it with default settings
-        await setDoc(settingsRef, {
-          ...defaultSettings,
-          createdAt: new Date(),
-          updatedAt: new Date()
-        });
+        // Settings don't exist, use defaults and save them
+        await supabase
+          .from('users')
+          .update({ notification_settings: defaultSettings, updated_at: new Date().toISOString() })
+          .eq('id', user.uid);
         setSettings(defaultSettings);
         setOriginalSettings(defaultSettings);
       }
@@ -113,21 +118,23 @@ const Notifications: React.FC = () => {
       toast.error('You must be logged in');
       return;
     }
-    
+
     // Check if there are any changes
     const hasChanges = JSON.stringify(settings) !== JSON.stringify(originalSettings);
     if (!hasChanges) {
       toast.info('কোনো পরিবর্তন করা হয়নি। প্রথমে কিছু পরিবর্তন করুন।');
       return;
     }
-    
+
     setSaving(true);
     try {
-      const settingsRef = doc(db, 'users', user.uid, 'settings', 'notifications');
-      await updateDoc(settingsRef, {
-        ...settings,
-        updatedAt: new Date()
-      });
+      const { error } = await supabase
+        .from('users')
+        .update({ notification_settings: settings, updated_at: new Date().toISOString() })
+        .eq('id', user.uid);
+
+      if (error) throw error;
+
       setOriginalSettings(settings);
       toast.success('✅ নোটিফিকেশন সেটিংস সেভ হয়েছে!');
     } catch (error: any) {

@@ -86,7 +86,7 @@ const MemberList = () => {
     if (!window.confirm('আপনি কি নিশ্চিত এই সদস্যকে ডিলিট করতে চান?')) return;
 
     try {
-      await memberService.deleteMember(memberId, userData?.uid || 'system');
+      await memberService.deleteMember(memberId);
       await fetchMembers();
     } catch (error) {
       console.error('Error deleting member:', error);

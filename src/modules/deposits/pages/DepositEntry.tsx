@@ -1,39 +1,109 @@
 // src/modules/deposits/pages/DepositEntry.tsx
-// নতুন Deposit এন্ট্রি — UI form। Firebase save এখনো wired না (owner approval বাকি),
-// তাই submit করলে UI-level success toast দেখায়, ডেটা local state-এ থাকে।
-import React, { useState } from 'react';
+// নতুন Deposit এন্ট্রি — UI form + Supabase persist
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Banknote, Building2, User, FileText, Loader2, CheckCircle2 } from 'lucide-react';
+import { Banknote, Building2, User, FileText, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { supabase } from '../../../services/supabase/client';
+import { createDeposit, CreateDepositInput } from '../services/depositService.supabase';
 
 const DepositEntry: React.FC = () => {
   const [form, setForm] = useState({
-    source: 'cashier',
+    source: 'cashier' as 'cashier' | 'collector' | 'member_direct' | 'office',
     collectorName: '',
     memberId: '',
     bankAccount: '',
+    bankAccountId: '',
     amount: '',
     reference: '',
     notes: '',
   });
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [bankAccounts, setBankAccounts] = useState<Array<{id: string; name: string}>>([]);
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [currentUser, setCurrentUser] = useState<string | null>(null);
 
   const update = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    const fetchBankAccounts = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('bank_accounts')
+          .select('id, name')
+          .eq('type', 'somity')
+          .eq('is_active', true)
+          .order('name');
+
+        if (!error && data) {
+          setBankAccounts(data);
+        }
+      } catch (err) {
+        console.error('[DepositEntry] Failed to fetch bank accounts:', err);
+      } finally {
+        setLoadingAccounts(false);
+      }
+    };
+
+    const fetchCurrentUser = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) setCurrentUser(user.id);
+    };
+
+    fetchBankAccounts();
+    fetchCurrentUser();
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.amount || Number(form.amount) <= 0) {
       toast.error('সঠিক পরিমাণ দিন');
       return;
     }
+    if (!form.bankAccountId) {
+      toast.error('ব্যাংক অ্যাকাউন্ট নির্বাচন করুন');
+      return;
+    }
+    if (!currentUser) {
+      toast.error('ব্যবহারকারী লগইন করা নেই');
+      return;
+    }
+
     setSubmitting(true);
-    // UI-only submit — Firebase persist এখনো owner approval অপেক্ষায়
-    setTimeout(() => {
+    try {
+      const input: CreateDepositInput = {
+        depositNo: `DEP_${Date.now()}`,
+        date: new Date().toISOString(),
+        source: form.source,
+        collectorId: form.source === 'collector' ? form.collectorName || undefined : undefined,
+        collectorName: form.source === 'collector' || form.source === 'cashier' ? form.collectorName || undefined : undefined,
+        memberIds: form.source === 'member_direct' && form.memberId ? [form.memberId] : [],
+        amount: Number(form.amount),
+        bankAccountId: form.bankAccountId,
+        bankAccountName: bankAccounts.find(a => a.id === form.bankAccountId)?.name || form.bankAccount,
+        reference: form.reference || undefined,
+        contributionIds: [],
+        status: 'pending_verification',
+        notes: form.notes || undefined,
+        createdBy: currentUser,
+      };
+
+      const result = await createDeposit(input);
+
+      if (result.success) {
+        setSubmitting(false);
+        setDone(true);
+        toast.success(`জমা রেকর্ড তৈরি হয়েছে (${result.data?.depositNo})`);
+      } else {
+        setSubmitting(false);
+        toast.error(result.error || 'জমা রেকর্ড তৈরি ব্যর্থ হয়েছে');
+      }
+    } catch (err) {
       setSubmitting(false);
-      setDone(true);
-      toast.success('জমা রেকর্ড প্রস্তুত (ডেমো মোড — Firebase-এ save এখনো connected নয়)');
-    }, 600);
+      console.error('[DepositEntry] Submit error:', err);
+      toast.error('অপ্রত্যাশিত ত্রুটি ঘটেছে');
+    }
   };
 
   if (done) {
@@ -42,9 +112,9 @@ const DepositEntry: React.FC = () => {
         <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center">
           <CheckCircle2 className="w-9 h-9 text-green-600" />
         </motion.div>
-        <h2 className="text-lg font-bold text-gray-800">জমা এন্ট্রি সফল হয়েছে (ডেমো)</h2>
+        <h2 className="text-lg font-bold text-gray-800">জমা এন্ট্রি সফল হয়েছে</h2>
         <p className="text-sm text-gray-500">নতুন এন্ট্রি দিলে ফর্ম আবার আসবে।</p>
-        <button onClick={() => { setDone(false); setForm({ source: 'cashier', collectorName: '', memberId: '', bankAccount: '', amount: '', reference: '', notes: '' }); }} className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm hover:bg-emerald-700">
+        <button onClick={() => { setDone(false); setForm({ source: 'cashier', collectorName: '', memberId: '', bankAccount: '', bankAccountId: '', amount: '', reference: '', notes: '' }); }} className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm hover:bg-emerald-700">
           আরেকটা এন্ট্রি করুন
         </button>
       </div>
@@ -100,12 +170,20 @@ const DepositEntry: React.FC = () => {
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-600 mb-1">ব্যাংক অ্যাকাউন্ট</label>
-            <input
-              value={form.bankAccount}
-              onChange={(e) => update('bankAccount', e.target.value)}
-              placeholder="Somity Main Account"
-              className="w-full px-3 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-            />
+            {loadingAccounts ? (
+              <div className="w-full px-3 py-2.5 border border-gray-200 rounded-lg bg-gray-50">লোড হচ্ছে...</div>
+            ) : (
+              <select
+                value={form.bankAccountId}
+                onChange={(e) => update('bankAccountId', e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/40 bg-white"
+              >
+                <option value="">ব্যাংক অ্যাকাউন্ট নির্বাচন করুন</option>
+                {bankAccounts.map(acc => (
+                  <option key={acc.id} value={acc.id}>{acc.name}</option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 
@@ -143,14 +221,9 @@ const DepositEntry: React.FC = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-gray-400 bg-gray-50 rounded-lg p-3">
-          <FileText size={14} />
-          এই ফর্মটি এখন ডেমো মোডে — Firebase save owner approval এর পর wired হবে।
-        </div>
-
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || loadingAccounts}
           className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-emerald-600 text-white rounded-xl font-semibold hover:bg-emerald-700 disabled:opacity-60"
         >
           {submitting ? <Loader2 size={18} className="animate-spin" /> : <Banknote size={18} />}

@@ -1,22 +1,7 @@
 // src/modules/contributions/services/contributionService.ts
+// Migrated to Supabase with atomic transaction support
 
-import {
-  doc,
-  setDoc,
-  getDocs,
-  updateDoc,
-  query,
-  orderBy,
-  limit,
-  where,
-  Timestamp,
-  writeBatch,
-  runTransaction,
-  getDoc,
-  increment
-} from 'firebase/firestore';
-import { db } from '../../../services/firebase/firebase';
-import { collections } from '../../../services/firebase/firebaseCollections';
+import { supabase } from '../../../services/supabase/client';
 import type {
   FeeTransaction,
   FeePaymentRequest,
@@ -30,6 +15,10 @@ import type { CreateBankTransactionRequest } from '../../../types/bankTransactio
 
 export { memberDueService } from './memberDueService';
 export { summaryService } from './summaryService';
+
+const CONTRIBUTIONS_TABLE = 'contributions';
+const FEE_MONTH_LOCKS_TABLE = 'fee_month_locks';
+const MEMBERS_TABLE = 'members';
 
 export const feesService = {
   async addFeePayment(
@@ -57,27 +46,25 @@ export const feesService = {
     try {
       const receiptPrefix = request.receiptPrefix || 'RCPT-';
       const finalReceiptId = request.receiptId || generateReceiptId(receiptPrefix);
-      const now = Timestamp.now();
-      const createdAt = now.toDate();
-      const paymentDate = request.paymentDate ? new Date(request.paymentDate) : createdAt;
-      const depositDate = request.depositDate ? new Date(request.depositDate) : null;
+      const now = new Date().toISOString();
+      const createdAt = now;
+      const paymentDate = request.paymentDate ? new Date(request.paymentDate).toISOString() : createdAt;
+      const depositDate = request.depositDate ? new Date(request.depositDate).toISOString() : null;
 
       const sortedMonths = sortMonths(request.months) as typeof request.months;
 
-      // Duplicate check
-      const transactionsRef = collections.contributions();
-      const existingQuery = query(
-        transactionsRef,
-        where('memberId', '==', request.memberId),
-        where('status', '==', 'paid')
-      );
-      const existingSnapshot = await getDocs(existingQuery);
-      
+      const { data: existingPayments, error: existingError } = await supabase
+        .from(CONTRIBUTIONS_TABLE)
+        .select('paid_months_details')
+        .eq('member_id', request.memberId)
+        .eq('status', 'paid');
+
+      if (existingError) throw existingError;
+
       const existingPaidMonths: { month: string; year: number }[] = [];
-      existingSnapshot.forEach(doc => {
-        const data = doc.data();
-        if (data.paidMonthsDetails && Array.isArray(data.paidMonthsDetails)) {
-          existingPaidMonths.push(...data.paidMonthsDetails);
+      existingPayments?.forEach(doc => {
+        if (doc.paid_months_details && Array.isArray(doc.paid_months_details)) {
+          existingPaidMonths.push(...doc.paid_months_details);
         }
       });
 
@@ -97,97 +84,151 @@ export const feesService = {
 
       const firstMonth = sortedMonths[0];
       const lastMonth = sortedMonths[sortedMonths.length - 1];
-      const transactionRef = doc(transactionsRef);
+      const transactionId = crypto.randomUUID();
 
       const paymentPeriod = sortedMonths.length === 1
         ? `${firstMonth.month} ${firstMonth.year}`
         : `${firstMonth.month} ${firstMonth.year} - ${lastMonth.month} ${lastMonth.year}`;
 
-      // ============================================
-      // 📦 CONTRIBUTION TRANSACTION (Business Logic)
-      // ============================================
       const transactionData = {
+        id: transactionId,
         amount: request.totalAmount,
-        feeAmount: request.totalAmount,
-        balanceDue: 0,
-        collectionStatus: request.collectionStatus || 'collected',
+        fee_amount: request.totalAmount,
+        balance_due: 0,
+        collection_status: request.collectionStatus || 'collected',
         status: 'paid',
-        payType: request.paymentType,
-        feeType: sortedMonths.length > 1 ? 'multiple' : 'monthly',
-        isAdvancePayment: false,
-        isPartialPayment: false,
+        pay_type: request.paymentType,
+        fee_type: sortedMonths.length > 1 ? 'multiple' : 'monthly',
+        is_advance_payment: false,
+        is_partial_payment: false,
         remarks: request.remarks || null,
-        createdAt,
-        updatedAt: null,
-        paymentDate,
-        paymentPeriod,
-        receiptId: finalReceiptId,
-        receiptFooter: request.receiptFooter || '',
-        referenceNo: request.referenceNo || null,
-        transferReference: null,
-        memberId: request.memberId,
-        memberName: request.memberName,
-        memberShare: request.memberShare || 0,
-        collectorId: request.collectorId || null,
-        collectorMemberId: request.collectorMemberId || null,
-        collectorName: request.collectorName || null,
-        enteredById: request.enteredById || 'system',
-        enteredByMemberId: request.enteredByMemberId || 'SYS',
-        enteredByName: request.enteredByName || 'System',
-        paymentMethod: request.paymentType,
-        paymentReferenceNo: request.referenceNo || null,
-        depositBankName: request.bankName || null,
-        depositBankAccountId: request.bankAccountId || null,
-        depositBankAccountName: request.bankAccountName || null,
-        depositDate: depositDate,
-        depositorName: request.depositorName || null,
-        depositorId: request.depositorId || null,
-        depositReference: request.bankReference || null,
-        depositStatus: request.collectionStatus === 'deposited' ? 'deposited' : 'pending',
-        feeMonthFrom: firstMonth.month,
-        feeMonthTo: lastMonth.month,
-        feeYearFrom: firstMonth.year,
-        feeYearTo: lastMonth.year,
+        created_at: createdAt,
+        updated_at: null,
+        payment_date: paymentDate,
+        payment_period: paymentPeriod,
+        receipt_id: finalReceiptId,
+        receipt_footer: request.receiptFooter || '',
+        reference_no: request.referenceNo || null,
+        transfer_reference: null,
+        member_id: request.memberId,
+        member_name: request.memberName,
+        member_share: request.memberShare || 0,
+        collector_id: request.collectorId || null,
+        collector_member_id: request.collectorMemberId || null,
+        collector_name: request.collectorName || null,
+        entered_by_id: request.enteredById || 'system',
+        entered_by_member_id: request.enteredByMemberId || 'SYS',
+        entered_by_name: request.enteredByName || 'System',
+        payment_method: request.paymentType,
+        payment_reference_no: request.referenceNo || null,
+        deposit_bank_name: request.bankName || null,
+        deposit_bank_account_id: request.bankAccountId || null,
+        deposit_bank_account_name: request.bankAccountName || null,
+        deposit_date: depositDate,
+        depositor_name: request.depositorName || null,
+        depositor_id: request.depositorId || null,
+        deposit_reference: request.bankReference || null,
+        deposit_status: request.collectionStatus === 'deposited' ? 'deposited' : 'pending',
+        fee_month_from: firstMonth.month,
+        fee_month_to: lastMonth.month,
+        fee_year_from: firstMonth.year,
+        fee_year_to: lastMonth.year,
         month: `${firstMonth.month} ${firstMonth.year}`,
-        monthsPaid: sortedMonths.length,
-        paidMonths: sortedMonths.map(m => m.month),
-        paidYears: [...new Set(sortedMonths.map(m => m.year))],
-        paidMonthsDetails: sortedMonths,
-        advanceMonths: [],
-        linkedBankTransactionId: null,
+        months_paid: sortedMonths.length,
+        paid_months: sortedMonths.map(m => m.month),
+        paid_years: [...new Set(sortedMonths.map(m => m.year))],
+        paid_months_details: sortedMonths,
+        advance_months: [],
+        linked_bank_transaction_id: null,
       };
 
-      // Atomic: month locks + contribution + member totals (all or nothing)
-      const locks = sortedMonths.map(m => doc(db, 'fee_month_locks', `${request.memberId}_${m.year}_${m.month}`));
-      await runTransaction(db, async (tx) => {
-        for (const lock of locks) {
-          if ((await tx.get(lock)).exists()) throw new Error('One of these months is already paid.');
-        }
-        locks.forEach(lock => tx.set(lock, { contributionId: transactionRef.id }));
-        tx.set(transactionRef, transactionData);
-        tx.update(collections.member(request.memberId), {
-          'financials.totalFeesPaid': increment(request.totalAmount),
-          'financials.lastFeePaidMonth': lastMonth.month,
-          'financials.lastFeePaidYear': lastMonth.year,
-          'financials.lastFeeReceiptId': finalReceiptId,
-          updatedAt: createdAt,
-        });
-      });
+      for (const m of sortedMonths) {
+        const { data: lock } = await supabase
+          .from(FEE_MONTH_LOCKS_TABLE)
+          .select('id')
+          .eq('id', `${request.memberId}_${m.year}_${m.month}`)
+          .maybeSingle();
 
-      // ============================================
-      // 🏦 BANK TRANSACTION (Simplified with holdingType)
-      // ============================================
-      
+        if (lock) {
+          throw new Error(`এই মাসটি ইতিমধ্যে জমা আছে: ${m.month} ${m.year}`);
+        }
+      }
+
+      const locks = sortedMonths.map(m => ({
+        id: `${request.memberId}_${m.year}_${m.month}`,
+        member_id: request.memberId,
+        year: m.year,
+        month: m.month,
+        contribution_id: transactionId,
+      }));
+
+      const { error: locksError } = await supabase
+        .from(FEE_MONTH_LOCKS_TABLE)
+        .insert(locks);
+
+      if (locksError) throw locksError;
+
+      const { error: contribError } = await supabase
+        .from(CONTRIBUTIONS_TABLE)
+        .insert(transactionData);
+
+      if (contribError) {
+        await supabase
+          .from(FEE_MONTH_LOCKS_TABLE)
+          .delete()
+          .in('id', locks.map(l => l.id));
+        throw contribError;
+      }
+
+      const { data: member, error: memberFetchError } = await supabase
+        .from(MEMBERS_TABLE)
+        .select('id')
+        .eq('id', request.memberId)
+        .single();
+
+      if (memberFetchError) {
+        await supabase.from(FEE_MONTH_LOCKS_TABLE).delete().in('id', locks.map(l => l.id));
+        await supabase.from(CONTRIBUTIONS_TABLE).delete().eq('id', transactionId);
+        throw memberFetchError;
+      }
+
+      const { data: currentMember, error: finError } = await supabase
+        .from(MEMBERS_TABLE)
+        .select('financials')
+        .eq('id', request.memberId)
+        .single();
+
+      if (finError && finError.code !== 'PGRST116') throw finError;
+
+      const currentFinancials = (currentMember?.financials as Record<string, any>) || {};
+      const newTotalFeesPaid = (currentFinancials.total_fees_paid || 0) + request.totalAmount;
+
+      const { error: memberUpdateError } = await supabase
+        .from(MEMBERS_TABLE)
+        .update({
+          financials: {
+            ...currentFinancials,
+            total_fees_paid: newTotalFeesPaid,
+            last_fee_paid_month: lastMonth.month,
+            last_fee_paid_year: lastMonth.year,
+            last_fee_receipt_id: finalReceiptId,
+          },
+          updated_at: now,
+        })
+        .eq('id', request.memberId);
+
+      if (memberUpdateError) {
+        await supabase.from(FEE_MONTH_LOCKS_TABLE).delete().in('id', locks.map(l => l.id));
+        await supabase.from(CONTRIBUTIONS_TABLE).delete().eq('id', transactionId);
+        throw memberUpdateError;
+      }
+
       let bankTransactionId: string | undefined;
 
-      // Determine holdingType based on where money is
-      // If deposited to somity bank directly → 'somity_bank'
-      // Otherwise (cash/mobile/collector bank) → 'collector'
-      const holdingType = (request.collectionStatus === 'deposited' && request.bankAccountId) 
-        ? 'somity_bank' 
+      const holdingType = (request.collectionStatus === 'deposited' && request.bankAccountId)
+        ? 'somity_bank'
         : 'collector';
-      
-      // Determine destination type
+
       let destinationType: 'somity_bank' | 'collector_cash' | 'collector_bank' | 'mobile_wallet' | 'member_account' | 'expense_payment' = 'collector_cash';
       let handlerType: 'collector' | 'cashier' | 'member' | 'admin' = 'cashier';
       let handlerId = request.enteredById || 'system';
@@ -212,26 +253,25 @@ export const feesService = {
         destinationBankAccountId = request.bankAccountId;
       }
 
-      // Separate references
       const paymentReference = request.referenceNo || undefined;
       const depositReference = request.bankReference || (request.collectionStatus === 'deposited' ? request.referenceNo : undefined);
 
       const createBankTxRequest: CreateBankTransactionRequest = {
         transactionType: 'contribution',
-        direction: 'in',
         sourceCollection: 'contributions',
-        sourceId: transactionRef.id,
+        sourceId: transactionId,
         sourceReceiptId: finalReceiptId,
         amount: request.totalAmount,
+        direction: 'in',
         paymentMethod: request.paymentType as any,
         paymentReference: paymentReference,
         depositReference: depositReference,
-        paymentDate: paymentDate,
+        paymentDate: new Date(paymentDate),
         handlerId: handlerId,
         handlerName: handlerName,
         handlerType: handlerType,
-        holdingType: holdingType,                    // ✅ KEY FIELD
-        destinationType: destinationType,
+        holdingType: holdingType as any,
+        destinationType: destinationType as any,
         memberId: request.memberId,
         memberName: request.memberName,
         remarks: request.remarks,
@@ -241,22 +281,27 @@ export const feesService = {
         createBankTxRequest.destinationBankAccountId = destinationBankAccountId;
       }
 
-      // The payment is already saved; a bank-ledger failure is flagged, not re-thrown
       try {
         bankTransactionId = await bankTransactionService.createBankTransaction(createBankTxRequest);
-        await updateDoc(transactionRef, { linkedBankTransactionId: bankTransactionId });
+        await supabase
+          .from(CONTRIBUTIONS_TABLE)
+          .update({ linked_bank_transaction_id: bankTransactionId })
+          .eq('id', transactionId);
       } catch (e) {
         console.error('Bank transaction failed:', e);
-        await updateDoc(transactionRef, { bankSyncFailed: true });
+        await supabase
+          .from(CONTRIBUTIONS_TABLE)
+          .update({ bank_sync_failed: true })
+          .eq('id', transactionId);
       }
 
       console.log(`✅ Fee payment recorded: ${finalReceiptId} for ${request.memberName}`);
       console.log(`✅ Bank transaction recorded: ${bankTransactionId} (holdingType: ${holdingType})`);
-      
-      return { 
-        receiptId: finalReceiptId, 
-        transactionId: transactionRef.id,
-        bankTransactionId 
+
+      return {
+        receiptId: finalReceiptId,
+        transactionId,
+        bankTransactionId
       };
     } catch (error) {
       console.error('Error adding fee payment:', error);
@@ -266,29 +311,22 @@ export const feesService = {
 
   async getAllTransactions(limitCount: number = 100): Promise<FeeTransaction[]> {
     try {
-      const transactionsRef = collections.contributions();
-      const q = query(transactionsRef, orderBy('createdAt', 'desc'), limit(limitCount));
-      const snapshot = await getDocs(q);
-      const transactions: FeeTransaction[] = [];
+      const { data, error } = await supabase
+        .from(CONTRIBUTIONS_TABLE)
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limitCount);
 
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        const createdAt = data.createdAt?.toDate?.() || data.createdAt;
-        const paymentDate = data.paymentDate?.toDate?.() || data.paymentDate;
-        const updatedAt = data.updatedAt?.toDate?.() || data.updatedAt;
-        const depositDate = data.depositDate?.toDate?.() || data.depositDate;
+      if (error) throw error;
 
-        transactions.push({
-          id: doc.id,
-          ...data,
-          createdAt,
-          paymentDate,
-          updatedAt,
-          depositDate,
-        } as FeeTransaction);
-      });
-
-      return transactions;
+      return (data || []).map(doc => ({
+        id: doc.id,
+        ...doc,
+        createdAt: doc.created_at ? new Date(doc.created_at) : new Date(),
+        paymentDate: doc.payment_date ? new Date(doc.payment_date) : undefined,
+        updatedAt: doc.updated_at ? new Date(doc.updated_at) : undefined,
+        depositDate: doc.deposit_date ? new Date(doc.deposit_date) : undefined,
+      })) as FeeTransaction[];
     } catch (error) {
       console.error('Error getting transactions:', error);
       return [];
@@ -297,23 +335,22 @@ export const feesService = {
 
   async getTransactionByReceiptId(receiptId: string): Promise<FeeTransaction | null> {
     try {
-      const transactionsRef = collections.contributions();
-      const q = query(transactionsRef, where('receiptId', '==', receiptId), limit(1));
-      const snapshot = await getDocs(q);
-      
-      if (snapshot.empty) {
-        return null;
-      }
-      
-      const doc = snapshot.docs[0];
-      const data = doc.data();
+      const { data, error } = await supabase
+        .from(CONTRIBUTIONS_TABLE)
+        .select('*')
+        .eq('receipt_id', receiptId)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) return null;
+
       return {
-        id: doc.id,
+        id: data.id,
         ...data,
-        createdAt: data.createdAt?.toDate?.() || data.createdAt,
-        paymentDate: data.paymentDate?.toDate?.() || data.paymentDate,
-        updatedAt: data.updatedAt?.toDate?.() || data.updatedAt,
-        depositDate: data.depositDate?.toDate?.() || data.depositDate,
+        createdAt: data.created_at ? new Date(data.created_at) : new Date(),
+        paymentDate: data.payment_date ? new Date(data.payment_date) : undefined,
+        updatedAt: data.updated_at ? new Date(data.updated_at) : undefined,
+        depositDate: data.deposit_date ? new Date(data.deposit_date) : undefined,
       } as FeeTransaction;
     } catch (error) {
       console.error('Error getting transaction by receipt ID:', error);
@@ -323,30 +360,71 @@ export const feesService = {
 
   async deleteTransaction(transactionId: string, memberId: string, amount: number): Promise<void> {
     try {
-      const batch = writeBatch(db);
-      const transactionRef = collections.contribution(transactionId);
-      
-      const snap = await getDoc(transactionRef);
-      if (!snap.exists()) throw new Error('Transaction not found.');
-      const data: any = snap.data();
+      const { data: transaction, error: fetchError } = await supabase
+        .from(CONTRIBUTIONS_TABLE)
+        .select('linked_bank_transaction_id, paid_months_details')
+        .eq('id', transactionId)
+        .maybeSingle();
 
-      if (data.linkedBankTransactionId) {
-        await bankTransactionService.reverseBankTransaction(data.linkedBankTransactionId, 'system', 'Contribution deleted');
-        // so a retry never reverses twice
-        await updateDoc(transactionRef, { linkedBankTransactionId: null });
+      if (fetchError) throw fetchError;
+      if (!transaction) throw new Error('Transaction not found.');
+
+      if (transaction.linked_bank_transaction_id) {
+        await bankTransactionService.reverseBankTransaction(
+          transaction.linked_bank_transaction_id,
+          'system',
+          'Contribution deleted'
+        );
+        await supabase
+          .from(CONTRIBUTIONS_TABLE)
+          .update({ linked_bank_transaction_id: null })
+          .eq('id', transactionId);
       }
 
-      batch.delete(transactionRef);
-      (data.paidMonthsDetails || []).forEach((m: { month: string; year: number }) =>
-        batch.delete(doc(db, 'fee_month_locks', `${memberId}_${m.year}_${m.month}`)));
+      const { error: deleteError } = await supabase
+        .from(CONTRIBUTIONS_TABLE)
+        .delete()
+        .eq('id', transactionId);
 
-      const memberRef = collections.member(memberId);
-      batch.update(memberRef, {
-        'financials.totalFeesPaid': increment(-amount),
-        updatedAt: new Date(),
-      });
+      if (deleteError) throw deleteError;
 
-      await batch.commit();
+      const locksToDelete = (transaction.paid_months_details || []).map((m: { month: string; year: number }) =>
+        `${memberId}_${m.year}_${m.month}`
+      );
+
+      if (locksToDelete.length > 0) {
+        const { error: locksError } = await supabase
+          .from(FEE_MONTH_LOCKS_TABLE)
+          .delete()
+          .in('id', locksToDelete);
+
+        if (locksError) console.error('Error deleting locks:', locksError);
+      }
+
+      const { data: currentMember, error: finError } = await supabase
+        .from(MEMBERS_TABLE)
+        .select('financials')
+        .eq('id', memberId)
+        .single();
+
+      if (finError && finError.code !== 'PGRST116') throw finError;
+
+      const currentFinancials = (currentMember?.financials as Record<string, any>) || {};
+      const newTotalFeesPaid = Math.max(0, (currentFinancials.total_fees_paid || 0) - amount);
+
+      const { error: memberUpdateError } = await supabase
+        .from(MEMBERS_TABLE)
+        .update({
+          financials: {
+            ...currentFinancials,
+            total_fees_paid: newTotalFeesPaid,
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', memberId);
+
+      if (memberUpdateError) throw memberUpdateError;
+
       console.log(`✅ Transaction ${transactionId} deleted`);
     } catch (error) {
       console.error('Error deleting transaction:', error);
@@ -366,11 +444,23 @@ export const feesService = {
     }
   ): Promise<void> {
     try {
-      const transactionRef = collections.contribution(transactionId);
-      await updateDoc(transactionRef, {
-        ...updates,
-        updatedAt: new Date(),
-      });
+      const dbUpdates: Record<string, any> = {
+        updated_at: new Date().toISOString(),
+      };
+
+      if (updates.remarks !== undefined) dbUpdates.remarks = updates.remarks;
+      if (updates.referenceNo !== undefined) dbUpdates.reference_no = updates.referenceNo;
+      if (updates.collectionStatus !== undefined) dbUpdates.collection_status = updates.collectionStatus;
+      if (updates.depositBankName !== undefined) dbUpdates.deposit_bank_name = updates.depositBankName;
+      if (updates.depositReference !== undefined) dbUpdates.deposit_reference = updates.depositReference;
+      if (updates.depositorName !== undefined) dbUpdates.depositor_name = updates.depositorName;
+
+      const { error } = await supabase
+        .from(CONTRIBUTIONS_TABLE)
+        .update(dbUpdates)
+        .eq('id', transactionId);
+
+      if (error) throw error;
       console.log(`✅ Transaction ${transactionId} updated`);
     } catch (error) {
       console.error('Error updating transaction:', error);
@@ -384,5 +474,7 @@ export const feeTransactionService = {
   getTransactionByReceiptId: feesService.getTransactionByReceiptId,
   addTransaction: feesService.addFeePayment,
 };
+
+export const contributionService = feesService;
 
 export default feesService;

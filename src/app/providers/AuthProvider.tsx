@@ -1,16 +1,11 @@
 // src/app/providers/AuthProvider.tsx
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged,
-  sendPasswordResetEmail,
-  type User as FirebaseUser
-} from 'firebase/auth';
-import { doc, getDoc, updateDoc, Timestamp } from 'firebase/firestore';
-import { auth, db } from '../../services/firebase/firebase';
-import { collections } from '../../services/firebase/firebaseCollections';
-import type { AppUser, Member, UserRole } from '../../types';
+  type User as SupabaseUser,
+  type Session,
+} from '@supabase/supabase-js';
+import { supabase } from '../../services/supabase/client';
+import type { UserRole } from '../../types/common';
 
 // ============================================
 // Somity Type (Single somity app)
@@ -22,7 +17,7 @@ interface SomityInfo {
   email: string;
   phone: string;
   address: string;
-  settings: any;
+  settings: Record<string, unknown>;
 }
 
 // ============================================
@@ -44,6 +39,42 @@ export interface AuthUser {
   memberId: string;
 }
 
+export interface AppUser {
+  uid: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  phone: string;
+  photoURL: string;
+  role: UserRole;
+  memberId: string;
+  createdAt: Date;
+  lastLoginAt: Date | null;
+  updatedAt: Date | null;
+}
+
+export interface Member {
+  id: string;
+  memberId: string;
+  uid: string | null;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  nidNumber: string;
+  dateOfBirth: string;
+  fatherName: string;
+  motherName: string;
+  spouseName: string;
+  address: Record<string, unknown>;
+  membership: Record<string, unknown>;
+  financials: Record<string, unknown>;
+  verification: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+}
+
 export interface AuthContextType {
   user: AuthUser | null;
   userData: AppUser | null;
@@ -51,14 +82,14 @@ export interface AuthContextType {
   currentMember: Member | null;
   loading: boolean;
   error: string | null;
-  
+
   signIn: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
-  
+
   refreshUserData: () => Promise<void>;
   hasPermission: (requiredRoles: UserRole[]) => boolean;
-  
+
   isSuperAdmin: boolean;
 }
 
@@ -77,7 +108,8 @@ export const useAuth = () => {
 // ============================================
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [supabaseUser, setSupabaseUser] = useState<SupabaseUser | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [userData, setUserData] = useState<AppUser | null>(null);
   const [somityInfo, setSomityInfo] = useState<SomityInfo | null>(null);
   const [currentMember, setCurrentMember] = useState<Member | null>(null);
@@ -98,18 +130,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     somityInfoLoadedRef.current = true;
 
     try {
-      const settingsRef = collections.somitySettings();
-      const settingsSnap = await getDoc(settingsRef);
+      const { data, error: settingsError } = await supabase
+        .from('somity_settings')
+        .select('*')
+        .eq('id', 'config')
+        .single();
 
-      if (settingsSnap.exists()) {
-        const data = settingsSnap.data();
-        const general = data.general || {};
+      if (settingsError && settingsError.code !== 'PGRST116') {
+        throw settingsError;
+      }
+
+      if (data) {
+        const general = (data.general as Record<string, unknown>) || {};
         setSomityInfo({
           id: 'config',
-          name: general.somityName || 'আমাদের সোমিটি',
-          email: general.somityEmail || '',
-          phone: general.somityPhone || '',
-          address: general.somityAddress || '',
+          name: (general.somityName as string) || 'আমাদের সোমিটি',
+          email: (general.somityEmail as string) || '',
+          phone: (general.somityPhone as string) || '',
+          address: (general.somityAddress as string) || '',
           settings: data,
         });
       } else {
@@ -139,33 +177,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // ============================================
   // LOAD MEMBER DATA
   // ============================================
-  
+
   const loadMemberData = async (memberId: string) => {
     try {
-      const memberRef = collections.member(memberId);
-      const memberSnap = await getDoc(memberRef);
-      
-      if (memberSnap.exists()) {
-        const memberData = memberSnap.data();
+      const { data, error: memberError } = await supabase
+        .from('members')
+        .select('*')
+        .eq('id', memberId)
+        .single();
+
+      if (memberError && memberError.code !== 'PGRST116') {
+        throw memberError;
+      }
+
+      if (data) {
+        const fullName = [data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' ');
         setCurrentMember({
-          id: memberData.id || memberId,
-          memberId: memberData.memberId || memberId,
-          uid: memberData.uid || null,
-          firstName: memberData.firstName || '',
-          lastName: memberData.lastName || '',
-          fullName: memberData.fullName || '',
-          phone: memberData.phone || '',
-          email: memberData.email || '',
-          nidNumber: memberData.nidNumber || '',
-          dateOfBirth: memberData.dateOfBirth || '',
-          fatherName: memberData.fatherName || '',
-          motherName: memberData.motherName || '',
-          spouseName: memberData.spouseName || '',
-          address: memberData.address || {},
-          membership: memberData.membership || {},
-          financials: memberData.financials || {},
-          verification: memberData.verification || {},
-          metadata: memberData.metadata || {},
+          id: data.id,
+          memberId: data.member_number,
+          uid: data.user_id,
+          firstName: data.first_name || '',
+          middleName: data.middle_name || '',
+          lastName: data.last_name || '',
+          fullName: fullName,
+          phone: data.phone || '',
+          email: data.email || '',
+          nidNumber: data.nid || '',
+          dateOfBirth: data.date_of_birth || '',
+          fatherName: data.father_name || '',
+          motherName: data.mother_name || '',
+          spouseName: data.spouse_name || '',
+          address: {
+            current: data.address,
+            permanent: data.address_bn,
+          },
+          membership: {
+            joinDate: data.join_date,
+            status: data.status,
+          },
+          financials: {},
+          verification: {},
+          metadata: {},
         } as Member);
       } else {
         setCurrentMember(null);
@@ -178,35 +230,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // ============================================
   // LOAD USER DATA
   // ============================================
-  
-  const loadUserData = async (user: FirebaseUser) => {
+
+  const loadUserData = async (user: SupabaseUser) => {
     try {
-      const userRef = doc(db, 'users', user.uid);
-      const userSnap = await getDoc(userRef);
-      
-      if (userSnap.exists()) {
-        const data = userSnap.data();
+      // Get user profile from users table
+      const { data: userProfile, error: userError } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+
+      if (userError && userError.code !== 'PGRST116') {
+        throw userError;
+      }
+
+      if (userProfile) {
         const appUser: AppUser = {
-          uid: data.uid || user.uid,
-          email: data.email || user.email || '',
-          firstName: data.firstName || data.fullName?.split(' ')[0] || '',
-          lastName: data.lastName || data.fullName?.split(' ').slice(1).join(' ') || '',
-          fullName: data.fullName || '',
-          phone: data.phone || '',
-          photoURL: data.photoURL || '',
-          role: data.role || 'member',
-          memberId: data.memberId || '',
-          createdAt: data.createdAt?.toDate?.() || new Date(),
-          lastLoginAt: data.lastLoginAt?.toDate?.() || null,
-          updatedAt: data.updatedAt?.toDate?.() || null,
+          uid: userProfile.id,
+          email: userProfile.email,
+          firstName: userProfile.email?.split('@')[0] || '',
+          lastName: '',
+          fullName: userProfile.email?.split('@')[0] || '',
+          phone: '',
+          photoURL: '',
+          role: userProfile.role,
+          memberId: '',
+          createdAt: new Date(userProfile.created_at),
+          lastLoginAt: userProfile.last_login_at ? new Date(userProfile.last_login_at) : null,
+          updatedAt: userProfile.updated_at ? new Date(userProfile.updated_at) : null,
         };
+
+        // Try to get member info linked to this user
+        const { data: memberData } = await supabase
+          .from('members')
+          .select('id, member_number, first_name, middle_name, last_name')
+          .eq('user_id', user.id)
+          .single();
+
+        if (memberData) {
+          appUser.memberId = memberData.id;
+          appUser.fullName = [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ') || appUser.fullName;
+        }
+
         setUserData(appUser);
-        
+
         if (appUser.memberId) {
           await loadMemberData(appUser.memberId);
         }
       } else {
-        console.warn('User document not found for:', user.uid);
+        console.warn('User document not found for:', user.id);
         setUserData(null);
       }
     } catch (err) {
@@ -222,11 +294,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Load somity settings once (lazy — won't block auth state listener)
     void loadSomityInfo();
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
+    // Initial session check
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      setSupabaseUser(session?.user ?? null);
+      if (session?.user) {
+        loadUserData(session.user);
+      }
+      setLoading(false);
+    });
 
-      if (user) {
-        await loadUserData(user);
+    // Listen for auth changes
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      setSession(session);
+      setSupabaseUser(session?.user ?? null);
+
+      if (session?.user) {
+        await loadUserData(session.user);
       } else {
         setUserData(null);
         setCurrentMember(null);
@@ -235,22 +321,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => subscription.unsubscribe();
   }, []);
 
   // ============================================
   // SIGN IN
-  // FUTURE CLOUD FUNCTION MIGRATION:
-  //   Why: signIn combines Firebase Auth credential validation with a Firestore
-  //        write (lastLoginAt). Client-side writes are visible in network tab and
-  //        cannot enforce server-side business rules (e.g., IP-based lockout,
-  //        device fingerprinting, audit logging).
-  //   What it does now: signInWithEmailAndPassword → loadUserData → updateDoc(lastLoginAt).
-  //   CF replaces: A callable HTTPS Cloud Function that accepts email+password,
-  //        verifies credentials via custom token, records lastLoginAt atomically
-  //        alongside an auth_audit log entry, and returns the user doc.
-  //   Remove when: AuthProvider.signIn() body replaced by functions.httpsCallable('signIn');
-  //                delete the direct auth/ and firestore/ imports and the separate updateDoc call.
   // ============================================
 
   const signIn = async (email: string, password: string) => {
@@ -258,35 +333,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setError(null);
       setLoading(true);
 
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      const firebaseUser = userCredential.user;
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
 
-      await loadUserData(firebaseUser);
+      if (signInError) {
+        throw signInError;
+      }
 
-      // Consolidate lastLoginAt write into the same batch-like flow.
-      // Two separate calls (loadUserData + updateDoc) are not atomic but
-      // are both low-frequency (once per login), so the risk is acceptable.
-      // TODO: Replace with runTransaction when Cloud Function is deployed.
-      try {
-        const userRef = doc(db, 'users', firebaseUser.uid);
-        await updateDoc(userRef, { lastLoginAt: Timestamp.now() });
-      } catch (err) {
-        console.warn('Could not update last login time:', err);
+      if (data.user) {
+        await loadUserData(data.user);
+
+        // Update last_login_at in users table
+        try {
+          await supabase
+            .from('users')
+            .update({ last_login_at: new Date().toISOString() })
+            .eq('id', data.user.id);
+        } catch (err) {
+          console.warn('Could not update last login time:', err);
+        }
       }
 
     } catch (err: any) {
       console.error('SignIn error:', err);
 
-      if (err.code === 'auth/user-not-found') {
-        setError('এই ইমেইলে কোনো অ্যাকাউন্ট নেই।');
-      } else if (err.code === 'auth/wrong-password') {
-        setError('পাসওয়ার্ড ভুল হয়েছে।');
-      } else if (err.code === 'auth/invalid-email') {
-        setError('সঠিক ইমেইল ঠিকানা দিন।');
-      } else if (err.code === 'auth/too-many-requests') {
+      if (err.message?.includes('Invalid login credentials') || err.code === 'auth/invalid_credentials') {
+        setError('ইমেইল বা পাসওয়ার্ড ভুল হয়েছে।');
+      } else if (err.message?.includes('Email not confirmed')) {
+        setError('ইমেইল ভেরিফাই করা হয়নি। আপনার ইমেইল চেক করুন।');
+      } else if (err.message?.includes('Too many requests')) {
         setError('অনেকবার ভুল চেষ্টা। পরে আবার চেষ্টা করুন।');
+      } else if (err.message?.includes('Invalid email')) {
+        setError('সঠিক ইমেইল ঠিকানা দিন।');
       } else {
-        setError('লগইন করতে সমস্যা হয়েছে।');
+        setError('লগইন করতে সমস্যা হয়েছে: ' + err.message);
       }
       throw err;
     } finally {
@@ -302,7 +384,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       setError(null);
       setLoading(true);
-      await signOut(auth);
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) throw signOutError;
       console.log('👋 User signed out');
     } catch (err: any) {
       console.error('Logout error:', err);
@@ -315,30 +398,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // ============================================
   // RESET PASSWORD
-  // FUTURE CLOUD FUNCTION MIGRATION:
-  //   Why: sendPasswordResetEmail currently runs client-side without auditing.
-  //   What it does now: Calls Firebase Auth backend directly.
-  //   CF replaces: A Cloud Function that validates the email exists in Firestore
-  //        first (to avoid user enumeration), then triggers the reset email.
-  //   Remove when: replace with functions.httpsCallable('sendPasswordReset').
   // ============================================
 
   const resetPassword = async (email: string) => {
     try {
       setError(null);
       setLoading(true);
-      await sendPasswordResetEmail(auth, email);
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (resetError) throw resetError;
       console.log('📧 Password reset email sent to:', email);
     } catch (err: any) {
       console.error('Reset password error:', err);
-      if (err.code === 'auth/user-not-found') {
+      if (err.message?.includes('User not found')) {
         setError('এই ইমেইলে কোনো অ্যাকাউন্ট নেই।');
-      } else if (err.code === 'auth/invalid-email') {
+      } else if (err.message?.includes('Invalid email')) {
         setError('সঠিক ইমেইল ঠিকানা দিন।');
-      } else if (err.code === 'auth/too-many-requests') {
+      } else if (err.message?.includes('Too many requests')) {
         setError('অনেকবার চেষ্টা করেছেন। কিছুক্ষণ পর আবার চেষ্টা করুন।');
       } else {
-        setError('পাসওয়ার্ড রিসেট করতে সমস্যা।');
+        setError('পাসওয়ার্ড রিসেট করতে সমস্যা: ' + err.message);
       }
       throw err;
     } finally {
@@ -351,8 +431,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // ============================================
 
   const refreshUserData = async () => {
-    if (firebaseUser) {
-      await loadUserData(firebaseUser);
+    if (supabaseUser) {
+      await loadUserData(supabaseUser);
     }
   };
 
@@ -364,7 +444,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const hasPermission = (requiredRoles: UserRole[]): boolean => {
     if (!userData) return false;
     // Super-admin bypass (legacy single-role check)
-    if ((userData.role as UserRole) === 'super_admin') return true;
+    if (userData.role === 'super_admin') return true;
     // Multi-role check: any of the user's roles satisfies the requirement
     const userRoles: UserRole[] = (userData as AppUser & { roles?: UserRole[] }).roles ?? [userData.role];
     return userRoles.some(r => requiredRoles.includes(r));
@@ -374,13 +454,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // DERIVED VALUES
   // ============================================
 
-  const isSuperAdmin = (userData?.role as UserRole) === 'super_admin';
+  const isSuperAdmin = userData?.role === 'super_admin';
 
   // Build AuthUser with explicit roles array for multi-role readiness
-  const authUser: AuthUser | null = firebaseUser && userData
+  const authUser: AuthUser | null = supabaseUser && userData
     ? {
-        id: firebaseUser.uid,
-        uid: firebaseUser.uid,
+        id: supabaseUser.id,
+        uid: supabaseUser.id,
         email: userData.email,
         fullName: userData.fullName,
         role: userData.role || 'member',

@@ -1,9 +1,9 @@
 // src/modules/deposits/pages/DepositHistory.tsx
-// Deposit হিস্টরি — Firebase fetch + filter; না পেলে "Data Unavailable" banner + sample data
+// Deposit হিস্টরি — Supabase fetch + filter; না পেলে "Data Unavailable" banner + sample data
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Download, Clock, Landmark } from 'lucide-react';
 import { toast } from 'sonner';
-import { fetchDeposits, sampleDeposits } from '../services/depositService';
+import { fetchDeposits, sampleDeposits } from '../services/depositService.supabase';
 import type { Deposit, DepositFetchResult } from '../types/deposit.types';
 import DataUnavailableBanner, { SampleDataTag } from '../components/DataUnavailableBanner';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
