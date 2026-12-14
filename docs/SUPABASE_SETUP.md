@@ -76,6 +76,64 @@ expects exactly that. **Matched** — no prefix is added on the RPC side.
 
 ---
 
+## Execution steps (Supabase SQL Editor)
+
+1. **Use a scratch Supabase project first** — never run against the live
+   project. The DDL uses bare `CREATE TYPE` / `CREATE TABLE` (no
+   `IF NOT EXISTS`), so re-running on a project that already has these
+   objects will error. A fresh scratch project is the clean path.
+2. In the Supabase dashboard: **SQL Editor → New query** → paste the
+   **entire** `supabase/schema.sql` → **Run**. One shot, top to bottom.
+3. The SQL Editor runs as `supabase_admin`, so the trigger on `auth.users`
+   (step 5 above) and the `storage.buckets` insert are both permitted there.
+
+### Sanity checks after the run (same SQL Editor)
+
+```sql
+-- all 5 helper/trigger functions present
+SELECT proname FROM pg_proc
+ WHERE pronamespace = 'public'::regnamespace
+   AND proname IN ('user_role','is_role','is_admin_role',
+                   'increment_counter','handle_new_user');
+
+-- policies exist on all 24 tables
+SELECT tablename, count(*) AS policy_count
+  FROM pg_policies
+ WHERE schemaname = 'public'
+ GROUP BY tablename ORDER BY policy_count DESC;
+
+-- guard triggers attached
+SELECT trigger_name, event_object_table
+  FROM information_schema.triggers
+ WHERE event_object_schema = 'public'
+   AND trigger_name LIKE 'trg_guard%';
+```
+
+## Bootstrap: first admin + settings seed
+
+RLS is default-deny, so the first admin cannot be created through the app.
+Do it once, out-of-band:
+
+1. **Create the admin's auth user:** Supabase dashboard →
+   **Authentication → Users → Add user** (email + password). The
+   `handle_new_user` sign-up trigger fires on this INSERT and provisions the
+   `public.users` row with the default `member` role.
+2. **Promote to admin** (SQL Editor — bypasses RLS as `supabase_admin`):
+   ```sql
+   UPDATE public.users SET role = 'super_admin' WHERE email = '<admin email>';
+   ```
+3. **Seed the settings singleton** so the app boots (SELECT-only policy
+   requires the row to exist):
+   ```sql
+   INSERT INTO public.somity_settings (id) VALUES ('config');
+   ```
+4. **Create one `member` test user** the same way (Add user → leave role
+   `member`) for the negative tests in the matrix below.
+
+> Known edge case: OAuth sign-ups without an email store `email=''`
+> (`COALESCE(NEW.email,'')`) and the column is `UNIQUE` — a second
+> email-less OAuth user would collide. Noted; owner decision on handling.
+
 ## Verification matrix
 
 Run each as the stated role in a scratch project (never live data).
