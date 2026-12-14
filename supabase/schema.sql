@@ -502,17 +502,23 @@ CREATE INDEX idx_deposits_deposit_no ON deposits(deposit_no);
 
 -- ============================================================================
 -- SECURITY HELPER FUNCTIONS
--- All role-check helpers are SECURITY INVOKER + STABLE (read-only), so there is
--- no privilege-escalation path. Two narrow SECURITY DEFINER functions are the
--- only exceptions and are strictly scoped:
---   * handle_new_user()      -> inserts/updates the caller's OWN users row only
---   * increment_counter()    -> single-table bump of system_counters.current_value
+-- Role-check helpers are SECURITY DEFINER + STABLE, read-only, and strictly
+-- scoped to the caller's OWN row (WHERE id = auth.uid()). DEFINER is required:
+-- these helpers query public.users, whose RLS policies call the same helpers,
+-- so INVOKER execution would hit Postgres "infinite recursion detected". The
+-- owner (supabase_admin) bypasses RLS on users, breaking the loop. They cannot
+-- escalate: auth.uid() is taken from the JWT and pins each call to the
+-- caller's own row, so no helper ever returns another user's role.
+--   * user_role() / is_role() / is_admin_role()  -> read the caller's own role
+--   * handle_new_user()                            -> inserts/updates OWN users row only
+--   * increment_counter()                          -> single-table bump of system_counters.current_value
 -- ============================================================================
 
 -- 2.1 Current user's role (NULL when no active users row -> deny by default)
 CREATE OR REPLACE FUNCTION public.user_role()
 RETURNS public.user_role
-LANGUAGE sql STABLE SECURITY INVOKER
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
 AS $$
     SELECT u.role
     FROM public.users u
@@ -523,7 +529,8 @@ $$;
 -- 2.2 Generic role-set check (default-deny: no row => NULL => false)
 CREATE OR REPLACE FUNCTION public.is_role(allowed public.user_role[])
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY INVOKER
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
 AS $$
     SELECT u.role = ANY (allowed)
     FROM public.users u
@@ -533,7 +540,8 @@ $$;
 -- 2.3 Admin/super_admin shortcut
 CREATE OR REPLACE FUNCTION public.is_admin_role()
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY INVOKER
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
 AS $$
     SELECT public.is_role(ARRAY['super_admin','admin']::public.user_role[]);
 $$;
@@ -1237,7 +1245,10 @@ CREATE POLICY investment_participants_delete_admin ON public.investment_particip
 CREATE POLICY funding_records_select ON public.funding_records
     FOR SELECT TO authenticated
     USING (public.is_role(ARRAY['super_admin','admin','cashier']::public.user_role[])
-           OR participant_id = auth.uid()::text);
+           OR EXISTS (SELECT 1 FROM public.investment_participants ip
+                      WHERE ip.id = funding_records.participant_id
+                        AND ip.participant_id = auth.uid()::text
+                        AND ip.participant_type = 'member'));
 
 CREATE POLICY funding_records_insert ON public.funding_records
     FOR INSERT TO authenticated
@@ -1263,7 +1274,10 @@ CREATE POLICY funding_records_delete_admin ON public.funding_records
 CREATE POLICY return_records_select ON public.return_records
     FOR SELECT TO authenticated
     USING (public.is_role(ARRAY['super_admin','admin','cashier']::public.user_role[])
-           OR participant_id = auth.uid()::text);
+           OR EXISTS (SELECT 1 FROM public.investment_participants ip
+                      WHERE ip.id = return_records.participant_id
+                        AND ip.participant_id = auth.uid()::text
+                        AND ip.participant_type = 'member'));
 
 CREATE POLICY return_records_insert ON public.return_records
     FOR INSERT TO authenticated
@@ -1350,14 +1364,16 @@ CREATE POLICY system_counters_select ON public.system_counters
     FOR SELECT TO authenticated
     USING (public.is_role(ARRAY['super_admin','admin','manager','cashier','accountant','collector']::public.user_role[]));
 
-CREATE POLICY system_counters_write_staff ON public.system_counters
+-- Counter DML is admin-only. Staff advance counters ONLY through the atomic
+-- increment_counter() RPC (SECURITY DEFINER, bypasses RLS as owner).
+CREATE POLICY system_counters_insert_admin ON public.system_counters
     FOR INSERT TO authenticated
-    WITH CHECK (public.is_role(ARRAY['super_admin','admin','manager','cashier','accountant','collector']::public.user_role[]));
+    WITH CHECK (public.is_admin_role());
 
-CREATE POLICY system_counters_update_staff ON public.system_counters
+CREATE POLICY system_counters_update_admin ON public.system_counters
     FOR UPDATE TO authenticated
-    USING (public.is_role(ARRAY['super_admin','admin','manager','cashier','accountant','collector']::public.user_role[]))
-    WITH CHECK (public.is_role(ARRAY['super_admin','admin','manager','cashier','accountant','collector']::public.user_role[]));
+    USING (public.is_admin_role())
+    WITH CHECK (public.is_admin_role());
 
 CREATE POLICY system_counters_delete_super_admin ON public.system_counters
     FOR DELETE TO authenticated

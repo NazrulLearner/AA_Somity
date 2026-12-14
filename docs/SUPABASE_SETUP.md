@@ -34,7 +34,7 @@ idempotent-safe only in the sense that the DDL uses `IF NOT EXISTS` /
 |------|--------------------------|-------|
 | 1 | Enums (`user_role`) | `president` is NOT in the enum — see UNKNOWN #2 |
 | 2 | All 24 table DDLs | Includes `deposits` |
-| 3 | Security helper functions (`user_role`, `is_role`, `is_admin_role`) | SECURITY INVOKER + STABLE |
+| 3 | Security helper functions (`user_role`, `is_role`, `is_admin_role`) | SECURITY DEFINER + STABLE (owner bypasses RLS on `users` → prevents infinite-recursion at install) |
 | 4 | Guard trigger functions + triggers (financial field locks) | BEFORE UPDATE |
 | 5 | Sign-up trigger `handle_new_user()` on `auth.users` | SECURITY DEFINER, own-row-only |
 | 6 | `increment_counter(text)` RPC + `GRANT … TO authenticated` | SECURITY DEFINER |
