@@ -9,6 +9,7 @@ const MemberProfilePage = lazy(() => import('./pages/MemberProfilePage'))
 const MyProfile = lazy(() => import('./pages/my-profile'))
 const ChangeRequests = lazy(() => import('./pages/ChangeRequests')) // NEW
 const MemberLedger = lazy(() => import('./pages/MemberLedger'))
+const DocumentVault = lazy(() => import('./pages/DocumentVault'))
 
 export const membersRoutes: RouteObject[] = [
   {
@@ -20,6 +21,7 @@ export const membersRoutes: RouteObject[] = [
       // ⚠️ ':memberId' এর আগে থাকতে হবে, নাহলে "change-requests" কে memberId ভাববে
       { path: 'change-requests', element: <ChangeRequests /> },
       { path: 'ledger', element: <MemberLedger /> },
+      { path: 'documents', element: <DocumentVault /> },
       { path: 'profile/:memberId', element: <MemberProfilePage /> },
       { path: ':memberId', element: <MemberProfilePage /> },
     ],

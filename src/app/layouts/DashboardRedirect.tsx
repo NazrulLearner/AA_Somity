@@ -29,8 +29,12 @@ const DashboardRedirect: React.FC = () => {
       return <Navigate to="/cashier-dashboard" replace />;
     case 'collector':
       return <Navigate to="/collector/dashboard" replace />;
+    case 'president':
+      return <Navigate to="/president-dashboard" replace />;
     case 'manager':
+      return <Navigate to="/manager-dashboard" replace />;
     case 'accountant':
+      return <Navigate to="/accountant-dashboard" replace />;
     case 'member':
       return <Navigate to="/member-dashboard" replace />;
     default:

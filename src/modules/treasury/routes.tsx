@@ -7,6 +7,7 @@ const BankLedger = lazy(() => import("./pages/bankLedger"));
 const CashManagement = lazy(() => import("./pages/cashManagement"));
 const FundTransfer = lazy(() => import("./pages/FundTransfer"));
 const TransactionHistory = lazy(() => import("./pages/TransactionHistory"));
+const FdrTracking = lazy(() => import("./pages/fdrTracking"));
 
 export const treasuryRoutes: RouteObject[] = [
   {
@@ -18,6 +19,7 @@ export const treasuryRoutes: RouteObject[] = [
       { path: "cash", element: <CashManagement /> },
       { path: "fund-transfer", element: <FundTransfer /> },  // kebab-case
       { path: "transactions", element: <TransactionHistory /> },
+      { path: "fdr", element: <FdrTracking /> },
     ],
   },
 ];

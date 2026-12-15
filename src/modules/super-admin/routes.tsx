@@ -7,6 +7,7 @@ const FirestoreInspector = lazy(() => import("./pages/FirestoreInspector"));
 const Logs = lazy(() => import("./pages/Logs"));
 const UsageTracking = lazy(() => import("./pages/UsageTracking"));
 const Settings = lazy(() => import("./pages/settings"));
+const AuditLog = lazy(() => import("./pages/AuditLog"));
 
 export const superAdminRoutes: RouteObject[] = [
   {
@@ -18,6 +19,7 @@ export const superAdminRoutes: RouteObject[] = [
       { path: "logs", element: <Logs /> },
       { path: "usage", element: <UsageTracking /> },                 // changed
       { path: "settings", element: <Settings /> },
+      { path: "audit-log", element: <AuditLog /> },
     ],
   },
 ];

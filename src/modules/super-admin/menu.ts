@@ -41,6 +41,13 @@ export const superAdminMenu = [
         roles: ["super_admin"],
       },
       {
+        key: "sa_audit_log",
+        label: "অডিট লগ",
+        path: "/super-admin/audit-log",
+        icon: "scroll-text",
+        roles: ["super_admin"],
+      },
+      {
         key: "sa_settings",
         label: "System Settings",
         path: "/super-admin/settings",

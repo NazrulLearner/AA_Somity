@@ -3,7 +3,7 @@ export const treasuryMenu = [
     key: "treasury",
     label: "Treasury",
     icon: "landmark",
-    roles: ["admin", "cashier", "super_admin"],
+    roles: ["admin", "president", "accountant", "cashier", "super_admin"],
     children: [
       {
         key: "treasury_overview",
@@ -32,6 +32,13 @@ export const treasuryMenu = [
         path: "/treasury/fund-transfer",
         icon: "arrow-right-left",
         roles: ["admin", "super_admin"],
+      },
+      {
+        key: "fdr_tracking",
+        label: "FDR ট্র্যাকিং",
+        path: "/treasury/fdr",
+        icon: "landmark",
+        roles: ["admin", "president", "accountant", "cashier", "super_admin"],
       },
       {
         key: "transactions",

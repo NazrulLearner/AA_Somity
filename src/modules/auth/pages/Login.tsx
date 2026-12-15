@@ -116,8 +116,15 @@ const Login: React.FC = () => {
         case 'collector':
           navigate('/collector/dashboard', { replace: true });
           break;
+        case 'president':
+          navigate('/president-dashboard', { replace: true });
+          break;
         case 'manager':
+          navigate('/manager-dashboard', { replace: true });
+          break;
         case 'accountant':
+          navigate('/accountant-dashboard', { replace: true });
+          break;
         case 'member':
           navigate('/member-dashboard', { replace: true });
           break;

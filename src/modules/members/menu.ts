@@ -27,6 +27,13 @@ export const membersMenu = [
         roles: ["admin", "president", "manager", "cashier", "accountant", "super_admin"],
       },
       {
+        key: "document_vault",
+        label: "ডকুমেন্ট ভল্ট",
+        path: "/members/documents",
+        icon: "folder-lock",
+        roles: ["admin", "president", "manager", "accountant", "super_admin"],
+      },
+      {
         key: "my_profile",
         label: "My Profile",
         path: "/my-profile",

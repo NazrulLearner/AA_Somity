@@ -14,6 +14,7 @@ const FinancingHistoryPage = lazy(() => import('./pages/FinancingHistoryPage'));
 const FinancingReportPage = lazy(() => import('./pages/FinancingReportPage'));
 const FinancingApplicationDetailsPage = lazy(() => import('./pages/FinancingApplicationDetailsPage'));
 const PendingFinancingApplicationsPage = lazy(() => import('./pages/PendingFinancingApplicationsPage'));
+const MyLoansPage = lazy(() => import('./pages/MyLoansPage'));
 
 export const financingRoutes: RouteObject[] = [
   {
@@ -25,6 +26,7 @@ export const financingRoutes: RouteObject[] = [
       // Main financing routes
       { path: 'list', element: <FinancingListPage /> },
       { path: 'create', element: <CreateFinancingPage /> },
+      { path: 'my-loans', element: <MyLoansPage /> }, // ':id'-এর আগে, নাহলে ভুল পেজ খুলবে
       { path: ':id', element: <FinancingDetailsPage /> },
       
       // Status based routes

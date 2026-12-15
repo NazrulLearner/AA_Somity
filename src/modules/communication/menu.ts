@@ -3,7 +3,7 @@ export const communicationMenu = [
     key: "communication",
     label: "Communication",
     icon: "message",
-    roles: ["admin", "cashier", "member", "collector", "super_admin"],
+    roles: ["admin", "president", "manager", "accountant", "cashier", "member", "collector", "super_admin"],
     children: [
       {
         key: "communication_dashboard",
@@ -25,6 +25,13 @@ export const communicationMenu = [
         path: "/communication/notices",
         icon: "bell",
         roles: ["admin", "cashier", "member", "collector", "super_admin"],
+      },
+      {
+        key: "communication_meetings",
+        label: "মিটিং খাতা",
+        path: "/communication/meetings",
+        icon: "notebook-pen",
+        roles: ["admin", "president", "manager", "accountant", "member", "super_admin"],
       },
       {
         key: "communication_committee",
