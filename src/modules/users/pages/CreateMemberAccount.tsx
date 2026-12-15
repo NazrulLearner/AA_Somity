@@ -6,6 +6,19 @@ import { supabase } from '../../../services/supabase/client';
 import { memberService } from '../../members/services/memberService';
 import { ShieldCheck, Mail, Lock, ArrowLeft, CheckCircle2, Loader2, UserCircle, AlertCircle } from 'lucide-react';
 
+// Role values must match the Supabase `user_role` enum (see supabase/schema.sql + client.ts).
+// NOTE: the app's UserRole type adds 'president', but the DB enum does NOT — so it is intentionally
+// excluded here; selecting it would fail the Postgres insert. Owner decision pending on adding it.
+const ROLE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'member', label: 'সদস্য (Member)' },
+  { value: 'admin', label: 'অ্যাডমিন (Admin)' },
+  { value: 'super_admin', label: 'সুপার অ্যাডমিন (Super Admin)' },
+  { value: 'manager', label: 'ম্যানেজার (Manager)' },
+  { value: 'cashier', label: 'ক্যাশিয়ার (Cashier)' },
+  { value: 'accountant', label: 'অ্যাকাউন্ট্যান্ট (Accountant)' },
+  { value: 'collector', label: 'কালেক্টর (Collector)' },
+];
+
 interface Member {
   id: string;
   memberId: string;
@@ -29,6 +42,7 @@ export default function CreateMemberAccount() {
   const [searchTerm, setSearchTerm] = useState('');
   const [tempPassword, setTempPassword] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
+  const [selectedRole, setSelectedRole] = useState('member');
   const [state, setState] = useState<CreateState>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -101,18 +115,20 @@ export default function CreateMemberAccount() {
 
       const uid = authData.user.id;
 
-      // Write User doc
+      // Update User doc — the `handle_new_user()` trigger already created this
+      // user's row on signUp (role defaults to 'member'). A second INSERT of the
+      // same id caused the duplicate-key error, so we UPDATE it instead:
+      // refresh email + apply the role chosen in the dropdown.
+      // RLS: admins may update OTHER users' rows incl. their role (users_update_admin);
+      // the anti self-escalation rule (users_update_own) does not apply to admin.
       const { error: userError } = await supabase
         .from('users')
-        .insert({
-          id: uid,
+        .update({
           email,
-          role: 'member',
-          somity_id: 'default', // TODO: Fetch from config
-          created_at: now,
+          role: selectedRole,
           updated_at: now,
-          is_active: true,
-        });
+        })
+        .eq('id', uid);
 
       if (userError) throw userError;
 
@@ -145,6 +161,7 @@ export default function CreateMemberAccount() {
     setSearchTerm('');
     setLoginEmail('');
     setTempPassword('');
+    setSelectedRole('member');
     setState('idle');
     setErrorMessage('');
   };
@@ -281,6 +298,32 @@ export default function CreateMemberAccount() {
                   </div>
                 </div>
               )}
+
+              {/* Role assignment */}
+              <div>
+                <label htmlFor="role-select" className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
+                  রোল নির্বাচন করুন
+                </label>
+                <div className="relative">
+                  <ShieldCheck className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                  <select
+                    id="role-select"
+                    value={selectedRole}
+                    onChange={(e) => setSelectedRole(e.target.value)}
+                    disabled={state === 'loading'}
+                    className="w-full pl-10 pr-4 py-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[hsl(160,84%,19%)]/30 focus:border-[hsl(160,84%,19%)] disabled:opacity-50 transition-all"
+                  >
+                    {ROLE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+                {selectedRole === 'super_admin' && (
+                  <p className="mt-1.5 text-xs text-amber-600">
+                    ⚠️ Super Admin সবকিছুতে অসীম ক্ষমতা রাখে — সাধারণত শুধু bootstrap-এর জন্য দরকার হয়।
+                  </p>
+                )}
+              </div>
 
               {/* Login Email */}
               <div>

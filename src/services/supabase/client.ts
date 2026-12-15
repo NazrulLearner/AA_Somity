@@ -264,6 +264,9 @@ interface MemberRow {
   member_number: string;
   name: string;
   name_bn: string | null;
+  first_name: string | null;
+  middle_name: string | null;
+  last_name: string | null;
   father_name: string | null;
   mother_name: string | null;
   spouse_name: string | null;
@@ -294,6 +297,9 @@ interface MemberInsert {
   member_number: string;
   name: string;
   name_bn?: string | null;
+  first_name?: string | null;
+  middle_name?: string | null;
+  last_name?: string | null;
   father_name?: string | null;
   mother_name?: string | null;
   spouse_name?: string | null;
@@ -323,6 +329,9 @@ interface MemberUpdate {
   member_number?: string;
   name?: string;
   name_bn?: string | null;
+  first_name?: string | null;
+  middle_name?: string | null;
+  last_name?: string | null;
   father_name?: string | null;
   mother_name?: string | null;
   spouse_name?: string | null;

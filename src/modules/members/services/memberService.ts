@@ -134,6 +134,9 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
     const dbRecord = {
       id: memberId,
       member_number: params.memberId,
+      // fullName rule: `name` is ALWAYS derived from the 3 parts — never stored independently.
+      // first/middle/last are the source of truth (now real columns on `members`).
+      name: [params.firstName, params.middleName, params.lastName].filter(Boolean).join(' '),
       first_name: params.firstName || '',
       middle_name: params.middleName || '',
       last_name: params.lastName || '',
@@ -236,9 +239,26 @@ export const updateMember = async (id: string, updates: Partial<CreateMemberPara
       updated_at: new Date().toISOString(),
     };
 
-    if (updates.firstName) dbUpdates.first_name = updates.firstName;
-    if (updates.middleName) dbUpdates.middle_name = updates.middleName;
-    if (updates.lastName) dbUpdates.last_name = updates.lastName;
+    if (
+      updates.firstName !== undefined ||
+      updates.middleName !== undefined ||
+      updates.lastName !== undefined
+    ) {
+      // Re-derive `name` from the 3 parts even on partial updates — fetch the
+      // current values so the untouched parts are preserved.
+      const { data: current } = await supabase
+        .from('members')
+        .select('first_name, middle_name, last_name')
+        .eq('id', id)
+        .maybeSingle();
+      if (updates.firstName !== undefined) dbUpdates.first_name = updates.firstName;
+      if (updates.middleName !== undefined) dbUpdates.middle_name = updates.middleName;
+      if (updates.lastName !== undefined) dbUpdates.last_name = updates.lastName;
+      const mergedFirst = updates.firstName ?? current?.first_name ?? '';
+      const mergedMiddle = updates.middleName ?? current?.middle_name ?? '';
+      const mergedLast = updates.lastName ?? current?.last_name ?? '';
+      dbUpdates.name = [mergedFirst, mergedMiddle, mergedLast].filter(Boolean).join(' ');
+    }
     if (updates.phone) dbUpdates.phone = updates.phone;
     if (updates.email !== undefined) dbUpdates.email = updates.email;
     if (updates.nidNumber) dbUpdates.nid = updates.nidNumber;
