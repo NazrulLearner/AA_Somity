@@ -11,6 +11,7 @@ const Receipt = lazy(() => import('./pages/Receipt'));
 const CollectionStatusReport = lazy(() => import('./pages/CollectionStatusReport'));
 const ClaimFee = lazy(() => import('./pages/ClaimFee'));       // NEW (member)
 const ClaimReview = lazy(() => import('./pages/ClaimReview')); // NEW (admin/cashier/collector)
+const DueList = lazy(() => import('./pages/DueList'));
 
 export const contributionRoutes: RouteObject[] = [
   {
@@ -30,6 +31,7 @@ export const contributionRoutes: RouteObject[] = [
       // NEW — fee claim
       { path: 'claim', element: <ClaimFee /> },
       { path: 'claims', element: <ClaimReview /> },
+      { path: 'due-list', element: <DueList /> },
     ],
   },
 ];

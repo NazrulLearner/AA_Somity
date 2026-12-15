@@ -41,6 +41,13 @@ export const cashierMenu = [
         roles: ["admin", "cashier", "super_admin"],
       },
       {
+        key: "monthly_closing",
+        label: "মাসিক ক্লোজিং",
+        path: "/cashier/monthly-closing",
+        icon: "calendar-check",
+        roles: ["admin", "president", "cashier", "accountant", "super_admin"],
+      },
+      {
         key: "cashier_report",
         label: "Report",
         path: "/cashier/report",

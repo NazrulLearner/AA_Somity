@@ -20,6 +20,13 @@ export const membersMenu = [
         roles: ["admin", "super_admin"],  // শুধু admin
       },
       {
+        key: "member_ledger",
+        label: "সদস্য লেজার",
+        path: "/members/ledger",
+        icon: "book-open",
+        roles: ["admin", "president", "manager", "cashier", "accountant", "super_admin"],
+      },
+      {
         key: "my_profile",
         label: "My Profile",
         path: "/my-profile",

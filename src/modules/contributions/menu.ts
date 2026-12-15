@@ -56,6 +56,13 @@ export const contributionsMenu = [
         roles: ["admin", "super_admin"],
       },
       {
+        key: "due_list",
+        label: "বকেয়া তালিকা",
+        path: "/contributions/due-list",
+        icon: "bell",
+        roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "super_admin"],
+      },
+      {
         key: "contribution_reports",
         label: "Reports",
         path: "/contributions/reports",

@@ -9,6 +9,7 @@ const CashOut = lazy(() => import("./pages/cashOut"));
 const Transfer = lazy(() => import("./pages/transfer"));
 const Ledger = lazy(() => import("./pages/ledger"));
 const Report = lazy(() => import("./pages/report"));
+const MonthlyClosing = lazy(() => import("./pages/monthlyClosing"));
 
 export const cashierRoutes: RouteObject[] = [
   {
@@ -20,6 +21,7 @@ export const cashierRoutes: RouteObject[] = [
       { path: "transfer", element: <Transfer /> },     // /cashier/transfer
       { path: "ledger", element: <Ledger /> },         // /cashier/ledger
       { path: "report", element: <Report /> },         // /cashier/report
+      { path: "monthly-closing", element: <MonthlyClosing /> }, // /cashier/monthly-closing
     ],
   },
 ];

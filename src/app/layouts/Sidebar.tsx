@@ -5,6 +5,8 @@ import { cloneElement, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Banknote,
+  Bell,
+  CalendarCheck,
   BriefcaseBusiness,
   Building2,
   ChevronDown,
@@ -52,6 +54,8 @@ const getIconComponent = (iconName: string, size = 20) => {
     "arrow-right-left": <Landmark size={size} />,
     "arrow-up": <Banknote size={size} />,
     banknote: <Banknote size={size} />,
+    bell: <Bell size={size} />,
+    "calendar-check": <CalendarCheck size={size} />,
     "bar-chart": <FileChartLine size={size} />,
     "book-open": <FileChartLine size={size} />,
     building: <Building2 size={size} />,
