@@ -55,6 +55,13 @@ export const finreportsMenu = [
         roles: ["admin", "super_admin"],
       },
       {
+        key: "profit_distribution",
+        label: "লাভ বণ্টন",
+        path: "/finance-reports/profit-distribution",
+        icon: "handcoins",
+        roles: ["admin", "cashier", "super_admin"],
+      },
+      {
         key: "wealth_summary",
         label: "Wealth Summary",
         path: "/finance-reports/wealth-summary",

@@ -9,6 +9,7 @@ const IncomeExpenseReports = lazy(() => import('./pages/IncomeExpenseReports'));
 const ProfitLoss = lazy(() => import('./pages/ProfitLoss'));
 const CapitalFlow = lazy(() => import('./pages/CapitalFlow'));
 const WealthSummary = lazy(() => import('./pages/WealthSummary'));
+const ProfitDistribution = lazy(() => import('./pages/ProfitDistribution'));
 
 export const finreportsRoutes: RouteObject[] = [
   {
@@ -22,6 +23,7 @@ export const finreportsRoutes: RouteObject[] = [
       { path: 'profit-loss', element: <ProfitLoss /> },
       { path: 'capital-flow', element: <CapitalFlow /> },
       { path: 'wealth-summary', element: <WealthSummary /> },
+      { path: 'profit-distribution', element: <ProfitDistribution /> },
     ],
   },
 ];

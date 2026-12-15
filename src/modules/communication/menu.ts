@@ -21,10 +21,10 @@ export const communicationMenu = [
       },
       {
         key: "communication_notices",
-        label: "Notices",
+        label: "নোটিস বোর্ড",
         path: "/communication/notices",
         icon: "bell",
-        roles: ["admin", "cashier", "member", "super_admin"],
+        roles: ["admin", "cashier", "member", "collector", "super_admin"],
       },
       {
         key: "communication_committee",
