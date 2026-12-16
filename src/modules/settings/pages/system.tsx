@@ -78,6 +78,27 @@ const SystemSettings: React.FC = () => {
     loadSettings();
   }, [somityInfo]);
 
+  // somity_settings has no `system` column (FINAL schema) — system settings
+  // are stored inside the `general` JSONB under `systemSettings`, merged so
+  // other general settings are not clobbered.
+  const persistSystemSettings = async (systemSettings: Record<string, any>) => {
+    const { data: existing } = await supabase
+      .from('somity_settings')
+      .select('general')
+      .eq('id', 'config')
+      .maybeSingle();
+    const now = new Date().toISOString();
+    const { error } = await supabase
+      .from('somity_settings')
+      .upsert({
+        id: 'config',
+        general: { ...((existing?.general as Record<string, any>) || {}), systemSettings },
+        updated_at: now,
+        updated_by: user?.uid || null,
+      }, { onConflict: 'id' });
+    if (error) throw error;
+  };
+
   const loadSettings = async () => {
     if (!somityInfo?.id) return;
 
@@ -85,16 +106,17 @@ const SystemSettings: React.FC = () => {
       setLoading(true);
       const { data, error } = await supabase
         .from('somity_settings')
-        .select('system')
+        .select('general')
         .eq('id', 'config')
-        .single();
+        .maybeSingle();
 
-      if (error && error.code !== 'PGRST116') {
+      if (error) {
         throw error;
       }
 
-      if (data && data.system) {
-        setSettings({ ...defaultSettings, ...data.system });
+      const stored = (data?.general as Record<string, any> | null)?.systemSettings;
+      if (stored) {
+        setSettings({ ...defaultSettings, ...stored });
       }
     } catch (error) {
       console.error('Error loading system settings:', error);
@@ -110,24 +132,15 @@ const SystemSettings: React.FC = () => {
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      const { error } = await supabase
-        .from('somity_settings')
-        .update({
-          system: {
-            dataExport: settings.dataExport,
-            dataRetention: settings.dataRetention,
-            performance: settings.performance,
-            maintenance: settings.maintenance,
-            auditLog: settings.auditLog,
-            updatedAt: now,
-            updatedBy: user?.uid
-          },
-          updated_at: now,
-          updated_by: user?.uid
-        })
-        .eq('id', 'config');
-
-      if (error) throw error;
+      await persistSystemSettings({
+        dataExport: settings.dataExport,
+        dataRetention: settings.dataRetention,
+        performance: settings.performance,
+        maintenance: settings.maintenance,
+        auditLog: settings.auditLog,
+        updatedAt: now,
+        updatedBy: user?.uid || '',
+      });
       toast.success('✅ সিস্টেম সেটিংস সেভ হয়েছে!');
     } catch (error: any) {
       console.error('Error saving settings:', error);
@@ -187,10 +200,10 @@ const SystemSettings: React.FC = () => {
         // We'll need member names - let's fetch them separately
         const { data: membersMap } = await supabase
           .from('members')
-          .select('id, first_name, middle_name, last_name')
+          .select('id, name')
           .in('id', (feesData || []).map(f => f.member_id));
 
-        const memberNames = new Map((membersMap || []).map(m => [m.id, [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')]));
+        const memberNames = new Map((membersMap || []).map(m => [m.id, (m.name || '')]));
 
         dataToExport.fees = (feesData || []).map(doc => ({
           receiptId: doc.id,
@@ -213,10 +226,10 @@ const SystemSettings: React.FC = () => {
         // Fetch member names
         const { data: loanMembers } = await supabase
           .from('members')
-          .select('id, first_name, middle_name, last_name')
+          .select('id, name')
           .in('id', (loansData || []).map(l => l.member_id));
 
-        const loanMemberNames = new Map((loanMembers || []).map(m => [m.id, [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')]));
+        const loanMemberNames = new Map((loanMembers || []).map(m => [m.id, (m.name || '')]));
 
         dataToExport.loans = (loansData || []).map(doc => ({
           loanId: doc.id,
@@ -272,22 +285,13 @@ const SystemSettings: React.FC = () => {
 
       // ✅ Also save to Supabase
       try {
-        const { error } = await supabase
-          .from('somity_settings')
-          .update({
-            system: {
-              ...settings,
-              dataExport: {
-                ...settings.dataExport,
-                lastExport: newLastExport
-              }
-            },
-            updated_at: new Date().toISOString(),
-            updated_by: user?.uid
-          })
-          .eq('id', 'config');
-
-        if (error) throw error;
+        await persistSystemSettings({
+          ...settings,
+          dataExport: {
+            ...settings.dataExport,
+            lastExport: newLastExport.toISOString()
+          }
+        });
       } catch (err) {
         console.error('Error saving lastExport date:', err);
       }

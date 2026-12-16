@@ -264,11 +264,11 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
         // `members` (members.user_id -> users.id) using the canonical 3 name fields.
         const { data } = await supabase
           .from('members')
-          .select('first_name, middle_name, last_name')
+          .select('name')
           .eq('user_id', uid)
           .maybeSingle();
         if (data) {
-          setEditedByName([data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' '));
+          setEditedByName((data.name || ''));
         } else {
           setEditedByName('');
         }

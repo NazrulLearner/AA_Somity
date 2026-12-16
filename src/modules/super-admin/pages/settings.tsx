@@ -132,7 +132,7 @@ const Settings: React.FC = () => {
         id: 'global_platform',
         general: saveData,
         updated_at: now,
-        updated_by: user?.id || 'system',
+        updated_by: user?.id || null, // updated_by is UUID FK; 'system' string fails
       }, { onConflict: 'id' });
 
     if (error) throw error;

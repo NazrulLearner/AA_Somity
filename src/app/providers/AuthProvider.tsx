@@ -191,14 +191,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data) {
-        const fullName = [data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' ');
+        const fullName = (data.name || '');
         setCurrentMember({
           id: data.id,
           memberId: data.member_number,
           uid: data.user_id,
-          firstName: data.first_name || '',
-          middleName: data.middle_name || '',
-          lastName: data.last_name || '',
+          firstName: (data.name || '').split(' ')[0] || '',
+          middleName: '',
+          lastName: (data.name || '').split(' ').slice(1).join(' '),
           fullName: fullName,
           phone: data.phone || '',
           email: data.email || '',
@@ -263,13 +263,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Try to get member info linked to this user
         const { data: memberData } = await supabase
           .from('members')
-          .select('id, member_number, first_name, middle_name, last_name')
+          .select('id, member_number, name')
           .eq('user_id', user.id)
-          .single();
+          .maybeSingle();
 
         if (memberData) {
           appUser.memberId = memberData.id;
-          appUser.fullName = [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ') || appUser.fullName;
+          appUser.fullName = (memberData.name || '') || appUser.fullName;
         }
 
         setUserData(appUser);

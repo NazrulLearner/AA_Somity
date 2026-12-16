@@ -153,12 +153,12 @@ const Login: React.FC = () => {
     try {
       const { data: memberData } = await supabase
         .from('members')
-        .select('member_number, first_name, middle_name, last_name')
+        .select('member_number, name')
         .eq('member_number', searchText)
         .single();
 
       if (memberData) {
-        const computedName = [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ');
+        const computedName = (memberData.name || '');
         setMemberIdSuggestions([{
           memberId: memberData.member_number,
           name: computedName,

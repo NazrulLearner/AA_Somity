@@ -178,16 +178,16 @@ export const getUserData = async (uid: string): Promise<AppUser | null> => {
     // 2. Get member data linked to this user
     const { data: member, error: memberError } = await supabase
       .from('members')
-      .select('id, first_name, middle_name, last_name, phone, member_number')
+      .select('id, name, phone, member_number')
       .eq('user_id', uid)
-      .single();
+      .maybeSingle();
 
     const appUser: AppUser = {
       uid: profile.id,
       email: profile.email || '',
-      fullName: [member?.first_name, member?.middle_name, member?.last_name].filter(Boolean).join(' ') || profile.email?.split('@')[0] || 'User',
-      firstName: member?.first_name || '',
-      lastName: member?.last_name || '',
+      fullName: (member?.name || '') || profile.email?.split('@')[0] || 'User',
+      firstName: (member?.name || '').split(' ')[0] || '',
+      lastName: (member?.name || '').split(' ').slice(1).join(' '),
       phone: member?.phone || '',
       photoURL: '',
       role: profile.role || 'member',
@@ -246,7 +246,7 @@ export const updateUserProfile = async (uid: string, updates: { fullName?: strin
       .from('members')
       .select('id')
       .eq('user_id', uid)
-      .single();
+      .maybeSingle();
 
     if (member && (updates.fullName || updates.phone)) {
       await supabase

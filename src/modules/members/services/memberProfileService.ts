@@ -184,11 +184,11 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
     personal: {
       /* A. Basic Personal Information */
       memberId: member.member_number,
-      fullName: [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '),
-      fullNameEn: [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '),
-      firstName: member.first_name || '',
-      middleName: member.middle_name || '',
-      lastName: member.last_name || '',
+      fullName: (member.name || ''),
+      fullNameEn: (member.name || ''),
+      firstName: (member.name || '').split(' ')[0] || '',
+      middleName: '',
+      lastName: (member.name || '').split(' ').slice(1).join(' '),
       dob: iso(member.date_of_birth),
       gender: GENDER_BN[member.gender] || member.gender || '',
       bloodGroup: member.blood_group || '',

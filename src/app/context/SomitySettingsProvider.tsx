@@ -56,46 +56,60 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
   const [permissions, setPermissions] = useState<any>({})
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    let settingsSubscription: any
-    let permissionsSubscription: any
+  const userRole = userData?.role ||
+                   currentMember?.membership?.role ||
+                   'member'
 
-    const subscribeSettings = async () => {
-      // Real-time somity settings
+  useEffect(() => {
+    let cancelled = false
+    // Unique channel names per effect run: supabase.channel(name) returns the
+    // existing channel for a reused name, and adding postgres_changes
+    // callbacks after subscribe() throws (StrictMode double-effect / role change).
+    const suffix = Math.random().toString(36).slice(2, 10)
+
+    const settingsSubscription = supabase
+      .channel(`somity_settings_changes_${suffix}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'somity_settings' }, (payload) => {
+        if (payload.new) {
+          setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...payload.new })
+        }
+      })
+      .subscribe()
+
+    const permissionsSubscription = supabase
+      .channel(`roles_changes_${suffix}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'roles', filter: `id=eq.${userRole}` }, (payload: any) => {
+        if (payload.new) {
+          setPermissions(Array.isArray(payload.new.permissions) ? Object.fromEntries(payload.new.permissions.map((perm: string) => [perm, true])) : (payload.new.permissions || {}))
+        }
+      })
+      .subscribe()
+
+    const loadSettings = async () => {
       const { data: settingsData } = await supabase
         .from('somity_settings')
         .select('*')
-        .single()
+        .eq('id', 'config')
+        .maybeSingle()
 
+      if (cancelled) return
       if (settingsData) {
         setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...settingsData })
       }
       setLoading(false)
-
-      // Subscribe to realtime changes
-      settingsSubscription = supabase
-        .channel('somity_settings_changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'somity_settings' }, (payload) => {
-          if (payload.new) {
-            setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...payload.new })
-          }
-        })
-        .subscribe()
     }
 
-    const subscribePermissions = async () => {
-      const userRole = userData?.role ||
-                       currentMember?.membership?.role ||
-                       'member'
-
+    const loadPermissions = async () => {
+      // roles table: primary key `id` holds the role name (no role_name column)
       const { data: roleData } = await supabase
         .from('roles')
         .select('permissions')
-        .eq('role_name', userRole)
-        .single()
+        .eq('id', userRole)
+        .maybeSingle()
 
+      if (cancelled) return
       if (roleData) {
-        setPermissions(roleData.permissions || {})
+        setPermissions(Array.isArray(roleData.permissions) ? Object.fromEntries(roleData.permissions.map((perm: string) => [perm, true])) : (roleData.permissions || {}))
       } else {
         setPermissions({
           viewMembers: false,
@@ -106,30 +120,17 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
           viewNotices: true,
         })
       }
-
-      // Subscribe to realtime changes
-      permissionsSubscription = supabase
-        .channel('roles_changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'roles', filter: `role_name=eq.${userRole}` }, (payload: any) => {
-          if (payload.new) {
-            setPermissions(payload.new.permissions || {})
-          }
-        })
-        .subscribe()
     }
 
-    subscribeSettings()
-    subscribePermissions()
+    loadSettings()
+    loadPermissions()
 
     return () => {
-      if (settingsSubscription) {
-        supabase.removeChannel(settingsSubscription)
-      }
-      if (permissionsSubscription) {
-        supabase.removeChannel(permissionsSubscription)
-      }
+      cancelled = true
+      supabase.removeChannel(settingsSubscription)
+      supabase.removeChannel(permissionsSubscription)
     }
-  }, [userData, currentMember])
+  }, [userRole])
 
   const refresh = async () => {
     setLoading(true)

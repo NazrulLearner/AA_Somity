@@ -113,16 +113,8 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
 
     try {
       setSyncing(true);
-      // 🔄 Update member's role in Supabase to 'collector'
-      const { error: memberError } = await supabase
-        .from('members')
-        .update({
-          role: 'collector',
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', selectedMember.id);
-
-      if (memberError) throw memberError;
+      // members table has no `role` column (FINAL schema) — role lives in users.role,
+      // synced below via syncUserRoleByMemberId.
 
       // 🔄 Sync the user's auth profile role if the member has a linked user account
       await syncUserRoleByMemberId(selectedMember.memberId, 'collector');
@@ -158,16 +150,6 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
 
     try {
       setSyncing(true);
-      const { error: memberError } = await supabase
-        .from('members')
-        .update({
-          role: 'member',
-          updated_at: new Date().toISOString(),
-        })
-        .eq('member_number', collector.memberId);
-
-      if (memberError) throw memberError;
-
       await syncUserRoleByMemberId(collector.memberId, 'member');
 
       updateSettings({

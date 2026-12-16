@@ -27,11 +27,11 @@ export interface ProfileChangeRequest {
 }
 
 /** UI field -> Supabase column name */
-const FIELD_PATH: Record<EditableKey, string> = {
+const FIELD_PATH: Partial<Record<EditableKey, string>> = {
   bloodGroup: 'blood_group',
   occupation: 'occupation',
   phone: 'phone',
-  alternatePhone: 'alternate_phone',
+  // alternatePhone: no alternate_phone column in FINAL members schema — not persisted
   email: 'email',
   presentAddress: 'address',
 };

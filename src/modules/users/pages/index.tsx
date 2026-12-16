@@ -54,13 +54,13 @@ const UsersList: React.FC = () => {
       // Get all users from Supabase with embedded member details
       const { data, error } = await supabase
         .from('users')
-        .select('id, email, role, created_at, last_login_at, is_active, members(member_number, first_name, middle_name, last_name, phone)');
+        .select('id, email, role, created_at, last_login_at, is_active, members(member_number, name, phone)');
 
       if (error) throw error;
 
       const usersList: AppUser[] = (data || []).map((row: any) => {
         const m = row.members?.[0];
-        const computedName = m ? [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ') : '';
+        const computedName = m ? (m.name || '') : '';
         return {
           uid: row.id,
           email: row.email,

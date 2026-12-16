@@ -85,10 +85,10 @@ const keyOf = (m: YM) => monthKey(m.year, monthIdx(m.month));
 export const claimService = {
   async getMemberFeeInfo(memberId: string): Promise<{ memberName: string; monthlyFee: number }> {
     const [{ data: memberData }, monthlyFee] = await Promise.all([
-      supabase.from('members').select('first_name, middle_name, last_name').eq('id', memberId).maybeSingle(),
+      supabase.from('members').select('name').eq('id', memberId).maybeSingle(),
       memberDueService.getMemberMonthlyFee(memberId),
     ]);
-    const memberName = memberData ? [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ') : '';
+    const memberName = memberData ? (memberData.name || '') : '';
     return { memberName, monthlyFee };
   },
 

@@ -70,12 +70,14 @@ const SomitySettingsPage: React.FC = () => {
       const { data, error } = await supabase
         .from('somity_settings')
         .select('*')
-        .single();
+        .eq('id', 'config')
+        .maybeSingle();
 
       if (error && error.code !== 'PGRST116') throw error;
 
+      // DB column is islamic_loan_config; app type uses islamicLoanConfig
       const loadedSettings = data
-        ? { ...DEFAULT_SOMITY_SETTINGS, ...data }
+        ? { ...DEFAULT_SOMITY_SETTINGS, ...data, islamicLoanConfig: (data as any).islamic_loan_config || DEFAULT_SOMITY_SETTINGS.islamicLoanConfig }
         : DEFAULT_SOMITY_SETTINGS;
 
       setSettings(loadedSettings);
@@ -129,12 +131,25 @@ const SomitySettingsPage: React.FC = () => {
   const performSave = async (settingsToSave: SomitySettings) => {
     try {
       setSaving(true);
+      // Explicit columns only: spreading settingsToSave sent camelCase
+      // islamicLoanConfig (no such column) and no id, so the upsert failed.
       const { error } = await supabase
         .from('somity_settings')
         .upsert({
-          ...settingsToSave,
+          id: 'config',
+          general: settingsToSave.general,
+          share: settingsToSave.share,
+          fee: settingsToSave.fee,
+          member: settingsToSave.member,
+          loan: settingsToSave.loan,
+          islamic_loan_config: settingsToSave.islamicLoanConfig,
+          collection: settingsToSave.collection,
+          financial: settingsToSave.financial,
+          report: settingsToSave.report,
+          security: settingsToSave.security,
+          investment: settingsToSave.investment,
           updated_at: new Date().toISOString()
-        });
+        }, { onConflict: 'id' });
 
       if (error) throw error;
 

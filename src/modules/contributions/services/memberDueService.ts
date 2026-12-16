@@ -164,12 +164,12 @@ export const memberDueService = {
 
       const { data: memberData } = await supabase
         .from('members')
-        .select('first_name, middle_name, last_name, membership')
+        .select('name')
         .eq('id', memberId)
         .maybeSingle();
 
-      const memberName = memberData ? [memberData.first_name, memberData.middle_name, memberData.last_name].filter(Boolean).join(' ') : '';
-      const shareCount = (memberData?.membership as any)?.shareCount || 0;
+      const memberName = memberData ? (memberData.name || '') : '';
+      const shareCount = 0; // members table has no membership/share_count column in FINAL schema
 
       const lastPaymentDate = status.lastPaidMonth && status.lastPaidYear
         ? new Date(status.lastPaidYear, getMonthIndex(status.lastPaidMonth), 1)
