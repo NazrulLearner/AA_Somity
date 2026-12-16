@@ -9,6 +9,7 @@ import { AdminProfileView } from '../components/profile/admin';
 import { memberPermissions, hasPermission } from '../permissions';
 import { ProfileMessage, ProfileSkeleton } from '../components/profile/ProfileStates';
 import { claimService } from '../../contributions/services/claimService';
+import { resolveMemberUuid } from '../services/memberService';
 import type { FeeSnapshot } from '../../contributions/types/claims';
 
 interface Props {
@@ -34,7 +35,8 @@ const MemberProfilePage: React.FC<Props> = ({ settings }) => {
   const isOwnProfile = (() => {
     if (!effectiveMemberId) return false;
     return userData?.memberId === effectiveMemberId
-      || currentMember?.memberId === effectiveMemberId;
+      || currentMember?.memberId === effectiveMemberId
+      || (currentMember as any)?.id === effectiveMemberId;
   })();
 
   const role = userData?.role;
@@ -49,7 +51,11 @@ const MemberProfilePage: React.FC<Props> = ({ settings }) => {
   // Fetch fee snapshot (used by both member self-view and admin views)
   useEffect(() => {
     if (!memberId) return;
-    claimService.getFeeSnapshot(memberId).then(setSnapshot).catch(() => setSnapshot(null));
+    // fee_claims/contributions key on members.id UUID, route may carry member_number
+    resolveMemberUuid(memberId)
+      .then((uuid) => claimService.getFeeSnapshot(uuid))
+      .then(setSnapshot)
+      .catch(() => setSnapshot(null));
   }, [memberId, reloadKey]);
 
   // Firestore থেকে real data (doc ID = memberId)

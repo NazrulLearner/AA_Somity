@@ -27,12 +27,18 @@ export class MemberNotFoundError extends Error {
   constructor(id: string) { super(`সদস্য পাওয়া যায়নি (${id})`); }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const getMemberProfileData = async (memberId: string): Promise<MemberProfileFullData> => {
-  // Find member by member_number
+  // Accept BOTH identifiers: members.id (UUID, passed by member list /
+  // AuthProvider userData.memberId) and member_number (Somity member ID,
+  // passed by currentMember.memberId / human links). Previously this only
+  // queried member_number, so UUID links always said "Member not found".
+  const value = (memberId || '').trim();
   const { data: member, error: memberError } = await supabase
     .from('members')
     .select('*')
-    .eq('member_number', memberId)
+    .eq(UUID_RE.test(value) ? 'id' : 'member_number', value)
     .single();
 
   if (memberError || !member) throw new MemberNotFoundError(memberId);

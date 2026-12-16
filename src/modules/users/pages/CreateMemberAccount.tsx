@@ -3,21 +3,9 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { supabase } from '../../../services/supabase/client';
+import { createClient } from '@supabase/supabase-js';
 import { memberService } from '../../members/services/memberService';
 import { ShieldCheck, Mail, Lock, ArrowLeft, CheckCircle2, Loader2, UserCircle, AlertCircle } from 'lucide-react';
-
-// Role values must match the Supabase `user_role` enum (see supabase/schema.sql + client.ts).
-// NOTE: the app's UserRole type adds 'president', but the DB enum does NOT — so it is intentionally
-// excluded here; selecting it would fail the Postgres insert. Owner decision pending on adding it.
-const ROLE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'member', label: 'সদস্য (Member)' },
-  { value: 'admin', label: 'অ্যাডমিন (Admin)' },
-  { value: 'super_admin', label: 'সুপার অ্যাডমিন (Super Admin)' },
-  { value: 'manager', label: 'ম্যানেজার (Manager)' },
-  { value: 'cashier', label: 'ক্যাশিয়ার (Cashier)' },
-  { value: 'accountant', label: 'অ্যাকাউন্ট্যান্ট (Accountant)' },
-  { value: 'collector', label: 'কালেক্টর (Collector)' },
-];
 
 interface Member {
   id: string;
@@ -27,12 +15,6 @@ interface Member {
   email?: string;
 }
 
-function generateTempPassword(): string {
-  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#';
-  let pw = '';
-  for (let i = 0; i < 10; i++) pw += chars[Math.floor(Math.random() * chars.length)];
-  return pw;
-}
 
 type CreateState = 'idle' | 'loading' | 'sent' | 'error';
 
@@ -40,9 +22,7 @@ export default function CreateMemberAccount() {
   const [members, setMembers] = useState<Member[]>([]);
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [tempPassword, setTempPassword] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
-  const [selectedRole, setSelectedRole] = useState('member');
   const [state, setState] = useState<CreateState>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -87,9 +67,9 @@ export default function CreateMemberAccount() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMember) return;
+    if (!selectedMember || state === 'loading') return;
 
-    const email = loginEmail.trim() || selectedMember.email?.trim() || '';
+    const email = (loginEmail.trim() || selectedMember.email?.trim() || '').toLowerCase();
     if (!email || !email.includes('@')) {
       setErrorMessage('সঠিক ইমেল ঠিকানা দিতে হবে');
       setState('error');
@@ -100,57 +80,97 @@ export default function CreateMemberAccount() {
     setErrorMessage('');
 
     try {
-      const now = new Date().toISOString();
-      const tempPw = generateTempPassword();
-      setTempPassword(tempPw);
+      // 1) Duplicate guard: an account with this email must not be created
+      //    twice, and a member who already has a login is not eligible
+      //    (list already filters those out; re-check to be safe).
+      const { data: existingUser } = await supabase
+        .from('users').select('id, email').eq('email', email).maybeSingle();
+      if (existingUser) {
+        setErrorMessage('এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে। অন্য ইমেল দিন, অথবা সদস্যকে Forgot Password দিয়ে পাসওয়ার্ড সেট করতে বলুন।');
+        setState('error');
+        return;
+      }
+      const { data: memberRow } = await supabase
+        .from('members').select('id, user_id, email').eq('id', selectedMember.id).single();
+      if (!memberRow) throw new Error('member-not-found');
+      if (memberRow.user_id) {
+        setErrorMessage('এই সদস্যের আগেই login অ্যাকাউন্ট আছে।');
+        setState('error');
+        return;
+      }
 
-      // Create Auth User
-      const { data: authData, error: authError } = await supabase.auth.signUp({
+      // 2) Create the auth account WITHOUT hijacking the admin session:
+      //    signUp on the main client would replace the admin's session
+      //    with the new member's. A throwaway client (no persistence)
+      //    keeps the admin logged in. The handle_new_user() trigger
+      //    creates the public.users row (role='member') automatically.
+      //    NOTE: a true admin "invite user" API needs the service-role
+      //    key (Edge Function) — never in the browser. This signUp +
+      //    set-password-email flow is the free-tier client-side path.
+      const anonClient = createClient(
+        import.meta.env.VITE_SUPABASE_URL,
+        import.meta.env.VITE_SUPABASE_ANON_KEY,
+        { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
+      );
+      const randomPw = crypto.randomUUID() + crypto.randomUUID();
+      const { data: authData, error: authError } = await anonClient.auth.signUp({
         email,
-        password: tempPw,
+        password: randomPw,
+        options: { data: { full_name: selectedMember.fullName } },
       });
-
       if (authError) throw authError;
-      if (!authData.user) throw new Error('User creation failed');
-
+      // Supabase obfuscates duplicate signups: user returned with no identities.
+      if (!authData.user || (authData.user.identities && authData.user.identities.length === 0)) {
+        setErrorMessage('এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে। সদস্যকে Forgot Password দিয়ে পাসওয়ার্ড সেট করতে বলুন।');
+        setState('error');
+        return;
+      }
       const uid = authData.user.id;
 
-      // Update User doc — the `handle_new_user()` trigger already created this
-      // user's row on signUp (role defaults to 'member'). A second INSERT of the
-      // same id caused the duplicate-key error, so we UPDATE it instead:
-      // refresh email + apply the role chosen in the dropdown.
-      // RLS: admins may update OTHER users' rows incl. their role (users_update_admin);
-      // the anti self-escalation rule (users_update_own) does not apply to admin.
-      const { error: userError } = await supabase
-        .from('users')
-        .update({
-          email,
-          role: selectedRole,
-          updated_at: now,
-        })
-        .eq('id', uid);
+      // 3) Ensure public.users row exists (trigger normally did it; admin
+      //    insert is RLS-allowed as a fallback). Ignore duplicate errors.
+      const { error: userError } = await supabase.from('users').insert({
+        id: uid, email, role: 'member',
+      });
+      if (userError && userError.code !== '23505') throw userError;
 
-      if (userError) throw userError;
-
-      // Update Member doc — link the member to the new auth user
-      await supabase
+      // 4) Link member -> login account (and remember the login email).
+      const { error: linkError } = await supabase
         .from('members')
-        .update({ user_id: uid, updated_at: now })
+        .update({ user_id: uid, email: memberRow.email || email, updated_at: new Date().toISOString() })
         .eq('id', selectedMember.id);
+      if (linkError) throw linkError;
 
-      // Send password reset
+      // 5) Send ONE set-password email. Member clicks the link, lands on
+      //    /reset-password, sets their own password, then logs in.
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
-
-      if (resetError) throw resetError;
+      if (resetError) {
+        // Account + link are done; only the email is rate-limited (429).
+        // Do NOT retry in a loop — that makes the limit worse.
+        const status = (resetError as any).status;
+        setErrorMessage(
+          status === 429
+            ? 'অ্যাকাউন্ট তৈরি ও link হয়ে গেছে ✅ কিন্তু ইমেল পাঠানো এখন rate-limit-এ আটকেছে (429)। কিছুক্ষণ (প্রায় ১ ঘণ্টা) পর সদস্যকে Login পেজের "Forgot Password" দিয়ে নিজে লিংক চাইতে বলুন — বারবার চেষ্টা করলে limit বাড়বে।'
+            : 'অ্যাকাউন্ট তৈরি হয়েছে, কিন্তু ইমেল পাঠাতে সমস্যা হয়েছে। সদস্যকে Forgot Password দিয়ে লিংক চাইতে বলুন।',
+        );
+        setState('error');
+        loadMembersWithoutLogin();
+        return;
+      }
 
       setState('sent');
+      loadMembersWithoutLogin();
     } catch (err: any) {
       console.error('CreateMemberAccount error:', err);
       let msg = 'অ্যাকাউন্ট তৈরি করতে সমস্যা। আবার চেষ্টা করুন।';
-      if (err.message?.includes('already registered')) msg = 'এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে।';
-      else if (err.message?.includes('weak password')) msg = 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।';
+      if (err.message?.includes('already registered') || err.message?.includes('already been registered'))
+        msg = 'এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে।';
+      else if ((err as any).status === 429)
+        msg = 'অনেকবার চেষ্টা হয়েছে (rate limit)। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+      else if (err.message === 'member-not-found')
+        msg = 'সদস্য খুঁজে পাওয়া যায়নি। পাতা refresh করে আবার চেষ্টা করুন।';
       setErrorMessage(msg);
       setState('error');
     }
@@ -160,8 +180,6 @@ export default function CreateMemberAccount() {
     setSelectedMember(null);
     setSearchTerm('');
     setLoginEmail('');
-    setTempPassword('');
-    setSelectedRole('member');
     setState('idle');
     setErrorMessage('');
   };
@@ -213,8 +231,8 @@ export default function CreateMemberAccount() {
                   <span className="text-[hsl(160,84%,19%)]">{selectedMember?.memberId}</span>
                 </p>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  লগইন অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে।{' '}
-                  <span className="font-medium">{loginEmail}</span> ঠিকানায় পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে।
+                  লগইন অ্যাকাউন্ট তৈরি ও সদস্যের সঙ্গে link হয়েছে।{' '}
+                  <span className="font-medium">{loginEmail}</span> ঠিকানায় পাসওয়ার্ড সেট করার লিংক পাঠানো হয়েছে। লিংকে click করে সদস্য নিজের পাসওয়ার্ড সেট করে login করবেন।
                   সদস্যকে তাদের ইনবক্স চেক করতে বলুন।
                 </p>
               </div>
@@ -299,32 +317,6 @@ export default function CreateMemberAccount() {
                 </div>
               )}
 
-              {/* Role assignment */}
-              <div>
-                <label htmlFor="role-select" className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
-                  রোল নির্বাচন করুন
-                </label>
-                <div className="relative">
-                  <ShieldCheck className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                  <select
-                    id="role-select"
-                    value={selectedRole}
-                    onChange={(e) => setSelectedRole(e.target.value)}
-                    disabled={state === 'loading'}
-                    className="w-full pl-10 pr-4 py-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[hsl(160,84%,19%)]/30 focus:border-[hsl(160,84%,19%)] disabled:opacity-50 transition-all"
-                  >
-                    {ROLE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
-                {selectedRole === 'super_admin' && (
-                  <p className="mt-1.5 text-xs text-amber-600">
-                    ⚠️ Super Admin সবকিছুতে অসীম ক্ষমতা রাখে — সাধারণত শুধু bootstrap-এর জন্য দরকার হয়।
-                  </p>
-                )}
-              </div>
-
               {/* Login Email */}
               <div>
                 <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
@@ -346,30 +338,6 @@ export default function CreateMemberAccount() {
                 </div>
               </div>
 
-              {/* Temporary password display */}
-              {tempPassword && state !== 'loading' && (
-                <div className="rounded-lg border border-amber-100 bg-amber-50 p-4 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-amber-600" />
-                    <span className="text-xs font-semibold text-amber-700 uppercase tracking-wide">অস্থায়ী পাসওয়ার্ড</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Lock className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                    <code className="text-sm font-mono text-amber-800 break-all flex-1">{tempPassword}</code>
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard.writeText(tempPassword)}
-                      className="text-xs text-amber-600 hover:text-amber-800 shrink-0"
-                    >
-                      কপি
-                    </button>
-                  </div>
-                  <p className="text-xs text-amber-600/80">
-                    এই অস্থায়ী পাসওয়ার্ড ব্যবহার করে লগইন করার পর সদস্যকে অবশ্যই পাসওয়ার্ড পরিবর্তন করতে হবে। রিসেট লিংক ইমেলে পাঠানো হয়েছে।
-                  </p>
-                </div>
-              )}
-
               {/* Error */}
               {state === 'error' && errorMessage && (
                 <div className="rounded-lg bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-600 flex items-start gap-2">
@@ -385,8 +353,7 @@ export default function CreateMemberAccount() {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">কী হবে?</p>
                 <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
                   <li>সদস্যের মেম্বার প্রোফাইলের সাথে এই লগইন অ্যাকাউন্ট যুক্ত হবে</li>
-                  <li>একটি অস্থায়ী পাসওয়ার্ড তৈরি করা হবে</li>
-                  <li>ইমেটে পাসওয়ার্ড রিসেট লিংক পাঠানো হবে</li>
+                  <li>সদস্যের ইমেলে পাসওয়ার্ড সেট করার লিংক যাবে (সমিতির পক্ষ থেকে)</li>
                   <li>সদস্য নিজেই স্থায়ী পাসওয়ার্ড সেট করবেন</li>
                 </ul>
               </div>
