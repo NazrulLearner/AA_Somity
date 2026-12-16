@@ -5,6 +5,8 @@
  * Basic validation for member operations
  */
 
+import { isValidGlobalPhone, normalizePhone } from '../utils/phone';
+
 export interface ValidationResult {
   isValid: boolean;
   errors: string[];
@@ -28,8 +30,14 @@ export const validateMemberData = (data: Record<string, any>): ValidationResult 
   
   if (!data.phone?.trim()) {
     errors.push('Phone number is required');
-  } else if (!/^01[3-9]\d{8}$/.test(data.phone)) {
-    errors.push('Invalid phone number format');
+  } else if (!isValidGlobalPhone(data.phone)) {
+    // Global format: members live in different countries; E.164 (+880/+974/...)
+    errors.push('সঠিক মোবাইল নম্বর দিন (দেশের কোডসহ)');
+  }
+  for (const [key, label] of [['alternatePhone', 'বিকল্প ফোন'], ['nomineePhone', 'মনোনীত ব্যক্তির ফোন']] as const) {
+    const v = data[key] || data.nominee?.phone;
+    if (key === 'nomineePhone' && !data.nominee?.phone) continue;
+    if (v && !isValidGlobalPhone(v)) errors.push(`${label} নম্বর সঠিক নয়`);
   }
   
   if (!data.dateOfBirth) {
@@ -78,6 +86,6 @@ export const isValidMemberId = (memberId: string): boolean => {
   return /^[A-Z0-9-]+$/.test(memberId) && memberId.length >= 3;
 };
 
-export const isValidPhone = (phone: string): boolean => {
-  return /^01[3-9]\d{8}$/.test(phone);
-};
+export const isValidPhone = (phone: string): boolean => isValidGlobalPhone(phone);
+
+export { normalizePhone };

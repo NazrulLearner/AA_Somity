@@ -5,6 +5,7 @@ import { supabase } from '../../../services/supabase/client';
 import type { Member, MemberStatus, UserRole } from '../../../types';
 import { compressImageToBase64, compressProfilePhoto, compressSignature } from '../utils/imageCompression';
 import { validateMemberData, isValidMemberId, isValidPhone } from './memberValidation';
+import { normalizePhone } from '../utils/phone';
 import { memberQueryService } from './memberQueryService';
 import { isAssignableRole } from '../../../constants/roles';
 
@@ -211,7 +212,11 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
       middle_name: nameParts.middleName || null,
       last_name: nameParts.lastName,
       name: nameParts.fullName,
-      phone: params.phone || null,
+      phone: normalizePhone(params.phone) || null,
+      nominee_name: params.nominee?.name || null,
+      nominee_relation: params.nominee?.relation || null,
+      nominee_nid: params.nominee?.nid || null,
+      nominee_phone: normalizePhone(params.nominee?.phone) || null,
       email: params.email || null,
       nid: params.nidNumber || null,
       date_of_birth: params.dateOfBirth || null,
@@ -361,7 +366,7 @@ export const updateMember = async (idOrMemberNumber: string, updates: Partial<Cr
       dbUpdates.last_name = merged.lastName;
       dbUpdates.name = merged.fullName;
     }
-    if (updates.phone) dbUpdates.phone = updates.phone;
+    if (updates.phone) dbUpdates.phone = normalizePhone(updates.phone);
     if (updates.email !== undefined) dbUpdates.email = updates.email;
     if (updates.nidNumber) dbUpdates.nid = updates.nidNumber;
     if (updates.dateOfBirth !== undefined) dbUpdates.date_of_birth = updates.dateOfBirth || null;

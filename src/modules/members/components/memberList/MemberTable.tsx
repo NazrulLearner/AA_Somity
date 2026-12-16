@@ -1,5 +1,6 @@
 // src/components/Members/memberList/MemberTable.tsx
 import { motion } from 'framer-motion';
+import { formatPhoneDisplay } from '../../utils/phone';
 import {
   Eye,
   Trash2,
@@ -93,7 +94,7 @@ const MemberTable = ({ members = [], onView, onDelete, userRole }: MemberTablePr
 
   const formatPhone = (phone: string) => {
     if (!phone) return 'N/A';
-    return phone.replace(/(\d{4})(\d{3})(\d{4})/, '$1 $2 $3');
+    return formatPhoneDisplay(phone) || phone;
   };
 
   const getInitials = (fullName: string) => {

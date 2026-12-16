@@ -11,6 +11,8 @@ import { useAuth } from '../../../app/providers/AuthProvider';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
 import { memberService, type CreateMemberParams } from '../services/memberService';
 import AddressSelect from '../components/addMember/AddressSelect';
+import PhoneInput from '../components/addMember/PhoneInput';
+import { isValidGlobalPhone, phoneErrorBn, formatPhoneDisplay } from '../utils/phone';
 import type { UserRole } from '../../../types';
 import { toast } from 'sonner';
 
@@ -109,6 +111,7 @@ const AddMember = () => {
   const [signaturePreview, setSignaturePreview] = useState('');
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [showErrorSummary, setShowErrorSummary] = useState(false);
   
   const { user, somityInfo } = useAuth();
   const { settings, loading: settingsLoading } = useSomitySettings();
@@ -221,64 +224,111 @@ const AddMember = () => {
 
   
   // Validation with Bengali messages
-  const getErrorMessage = (field: string): string => {
-    const messages: Record<string, string> = {
-      'membership.memberId': 'সদস্য আইডি আবশ্যক',
-      'personal.firstName': 'প্রথম নাম আবশ্যক',
-      'personal.lastName': 'উপনাম আবশ্যক',
-      'personal.phone': 'ফোন নম্বর আবশ্যক',
-      'personal.dateOfBirth': 'জন্ম তারিখ আবশ্যক',
-      'family.fatherName': "পিতার নাম আবশ্যক",
-      'family.motherName': "মাতার নাম আবশ্যক",
-      'membership.shareCount': `সর্বনিম্ন শেয়ার ${minShare} এবং সর্বোচ্চ ${maxShare}`,
-      'address.district': 'জেলা আবশ্যক',
-      'address.presentAddress': 'বর্তমান ঠিকানা আবশ্যক',
-      'address.permanentAddress': 'স্থায়ী ঠিকানা আবশ্যক',
-    };
-    return messages[field] || 'This field is required';
+  const FIELD_META: Record<string, { step: number; label: string }> = {
+    'membership.memberId': { step: 1, label: 'সদস্য আইডি' },
+    'membership.dateOfJoin': { step: 1, label: 'যোগদানের তারিখ' },
+    'personal.firstName': { step: 1, label: 'প্রথম নাম' },
+    'personal.lastName': { step: 1, label: 'উপনাম (শেষ নাম)' },
+    'personal.phone': { step: 1, label: 'মোবাইল নম্বর' },
+    'personal.alternatePhone': { step: 1, label: 'বিকল্প ফোন' },
+    'personal.email': { step: 1, label: 'ইমেইল' },
+    'personal.dateOfBirth': { step: 1, label: 'জন্ম তারিখ' },
+    'family.fatherName': { step: 2, label: 'পিতার নাম' },
+    'family.motherName': { step: 2, label: 'মাতার নাম' },
+    'family.nominee.phone': { step: 2, label: 'মনোনীত ব্যক্তির ফোন' },
+    'emergencyContact.phone': { step: 2, label: 'জরুরি যোগাযোগের ফোন' },
+    'membership.shareCount': { step: 2, label: 'শেয়ার সংখ্যা' },
+    'address.district': { step: 3, label: 'জেলা' },
+    'address.presentAddress': { step: 3, label: 'বর্তমান ঠিকানা' },
+    'address.permanentAddress': { step: 3, label: 'স্থায়ী ঠিকানা' },
   };
 
-  const validateStep1 = () => {
-    const newErrors: Record<string, string> = {};
-    if (!formData.membership.memberId?.trim()) newErrors['membership.memberId'] = getErrorMessage('membership.memberId');
-    if (!formData.personal.firstName?.trim()) newErrors['personal.firstName'] = getErrorMessage('personal.firstName');
-    if (!formData.personal.lastName?.trim()) newErrors['personal.lastName'] = getErrorMessage('personal.lastName');
-    if (!formData.personal.phone?.trim()) newErrors['personal.phone'] = getErrorMessage('personal.phone');
-    if (!formData.personal.dateOfBirth) newErrors['personal.dateOfBirth'] = getErrorMessage('personal.dateOfBirth');
-    setErrors(newErrors);
-    if (Object.keys(newErrors).length > 0) {
-      toast.error('দয়া করে আবশ্যক ফিল্ডগুলো পূরণ করুন');
+  const collectStepErrors = (step: number): Record<string, string> => {
+    const e: Record<string, string> = {};
+    if (step === 1) {
+      const memberId = formData.membership.memberId?.trim() || '';
+      if (!memberId) e['membership.memberId'] = 'সদস্য আইডি আবশ্যক';
+      else if (!/^[A-Z0-9\-_]+$/.test(memberId.toUpperCase())) e['membership.memberId'] = 'সদস্য আইডিতে শুধু অক্ষর, সংখ্যা, হাইফেন (-) ও আন্ডারস্কোর (_) চলবে';
+      else if (memberId.length < 3 || memberId.length > 20) e['membership.memberId'] = 'সদস্য আইডি ৩–২০ অক্ষরের হতে হবে';
+      if (!formData.membership.dateOfJoin) e['membership.dateOfJoin'] = 'যোগদানের তারিখ আবশ্যক';
+      if (!formData.personal.firstName?.trim()) e['personal.firstName'] = 'প্রথম নাম আবশ্যক';
+      if (!formData.personal.lastName?.trim()) e['personal.lastName'] = 'উপনাম (শেষ নাম) আবশ্যক';
+      if (!formData.personal.phone?.trim()) e['personal.phone'] = 'মোবাইল নম্বর আবশ্যক';
+      else if (!isValidGlobalPhone(formData.personal.phone)) e['personal.phone'] = phoneErrorBn(formData.personal.phone);
+      if (formData.personal.alternatePhone?.trim() && !isValidGlobalPhone(formData.personal.alternatePhone)) {
+        e['personal.alternatePhone'] = phoneErrorBn(formData.personal.alternatePhone);
+      }
+      if (formData.personal.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.personal.email.trim())) {
+        e['personal.email'] = 'সঠিক ইমেইল ঠিকানা দিন';
+      }
+      if (!formData.personal.dateOfBirth) e['personal.dateOfBirth'] = 'জন্ম তারিখ আবশ্যক';
     }
-    return Object.keys(newErrors).length === 0;
+    if (step === 2) {
+      if (!formData.family.fatherName?.trim()) e['family.fatherName'] = 'পিতার নাম আবশ্যক';
+      if (!formData.family.motherName?.trim()) e['family.motherName'] = 'মাতার নাম আবশ্যক';
+      if (formData.family.nominee.phone?.trim() && !isValidGlobalPhone(formData.family.nominee.phone)) {
+        e['family.nominee.phone'] = phoneErrorBn(formData.family.nominee.phone);
+      }
+      if (formData.emergencyContact.phone?.trim() && !isValidGlobalPhone(formData.emergencyContact.phone)) {
+        e['emergencyContact.phone'] = phoneErrorBn(formData.emergencyContact.phone);
+      }
+      if (formData.membership.shareCount < minShare || formData.membership.shareCount > maxShare) {
+        e['membership.shareCount'] = `শেয়ার সংখ্যা ${minShare}–${maxShare}-এর মধ্যে হতে হবে`;
+      }
+    }
+    if (step === 3) {
+      if (!formData.address.district?.trim()) e['address.district'] = 'জেলা আবশ্যক';
+      if (!formData.address.presentAddress?.trim()) e['address.presentAddress'] = 'বর্তমান ঠিকানা আবশ্যক';
+      if (!formData.address.sameAsPresent && !formData.address.permanentAddress?.trim()) {
+        e['address.permanentAddress'] = 'স্থায়ী ঠিকানা আবশ্যক';
+      }
+    }
+    return e;
   };
 
-  const validateStep2 = () => {
-    const newErrors: Record<string, string> = {};
-    if (!formData.family.fatherName?.trim()) newErrors['family.fatherName'] = getErrorMessage('family.fatherName');
-    if (!formData.family.motherName?.trim()) newErrors['family.motherName'] = getErrorMessage('family.motherName');
-    if (formData.membership.shareCount < minShare || formData.membership.shareCount > maxShare) {
-      newErrors['membership.shareCount'] = getErrorMessage('membership.shareCount');
-    }
-    setErrors(newErrors);
-    if (Object.keys(newErrors).length > 0) {
-      toast.error('দয়া করে আবশ্যক ফিল্ডগুলো পূরণ করুন');
-    }
-    return Object.keys(newErrors).length === 0;
+  const collectAllErrors = (): Record<string, string> => ({
+    ...collectStepErrors(1), ...collectStepErrors(2), ...collectStepErrors(3),
+  });
+
+  const errorEntries = Object.entries(errors).filter(([, msg]) => msg);
+  const firstErrorStep = errorEntries.length
+    ? Math.min(...errorEntries.map(([field]) => FIELD_META[field]?.step ?? currentStep))
+    : null;
+
+  const jumpToField = (field: string) => {
+    const step = FIELD_META[field]?.step;
+    if (step) setCurrentStep(step);
+    // Wait for the step to render, then focus + scroll to the field
+    window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-field="${field}"]`);
+      const target = el?.matches('input,select,textarea') ? el : el?.querySelector<HTMLElement>('input,select,textarea');
+      (target || el)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target?.focus({ preventScroll: true });
+    }, 350);
   };
 
-  const validateStep3 = () => {
-    const newErrors: Record<string, string> = {};
-    if (!formData.address.district?.trim()) newErrors['address.district'] = getErrorMessage('address.district');
-    if (!formData.address.presentAddress?.trim()) newErrors['address.presentAddress'] = getErrorMessage('address.presentAddress');
-    if (!formData.address.sameAsPresent && !formData.address.permanentAddress?.trim()) {
-      newErrors['address.permanentAddress'] = getErrorMessage('address.permanentAddress');
+  const reportErrors = (found: Record<string, string>, jumpToFirst: boolean) => {
+    setErrors(found);
+    const entries = Object.entries(found).filter(([, msg]) => msg);
+    if (entries.length === 0) { setShowErrorSummary(false); return true; }
+    setShowErrorSummary(true);
+    toast.error(`দয়া করে ${entries.length}টি ভুল ঠিক করুন — তালিকা উপরে দেওয়া আছে`);
+    if (jumpToFirst) {
+      const first = entries.sort((a, b) =>
+        (FIELD_META[a[0]]?.step ?? 9) - (FIELD_META[b[0]]?.step ?? 9))[0];
+      jumpToField(first[0]);
+    } else {
+      window.setTimeout(() => {
+        document.querySelector('[data-error-summary]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 50);
     }
-    setErrors(newErrors);
-    if (Object.keys(newErrors).length > 0) {
-      toast.error('দয়া করে আবশ্যক ফিল্ডগুলো পূরণ করুন');
-    }
-    return Object.keys(newErrors).length === 0;
+    return false;
   };
+
+  const validateStep = (step: number) => reportErrors(collectStepErrors(step), false);
+  const validateStep1 = () => validateStep(1);
+  const validateStep2 = () => validateStep(2);
+  const validateStep3 = () => validateStep(3);
 
   // Validate Member ID format
   const validateMemberId = useCallback((value: string) => {
@@ -316,7 +366,7 @@ const AddMember = () => {
 
   // Submit Handler - Single somity data!
   const handleSubmit = async () => {
-    if (!validateStep3()) return;
+    if (!reportErrors(collectAllErrors(), true)) return;
 
     setLoading(true);
 
@@ -388,6 +438,7 @@ const AddMember = () => {
       console.error('Error saving member:', error);
       if ((error.message || '').includes('আগেই ব্যবহার করা হয়েছে')) {
         setErrors(prev => ({ ...prev, 'membership.memberId': error.message }));
+        setShowErrorSummary(true);
         setCurrentStep(1);
       }
       toast.error(`❌ ত্রুটি: ${error.message}`);
@@ -440,10 +491,17 @@ const AddMember = () => {
               const isCompleted = currentStep > step.number;
               return (
                 <div key={step.number} className="flex items-center">
-                  <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition ${
-                    isActive ? 'bg-green-500 border-green-500 text-white' : 'border-gray-300 text-gray-400'
-                  }`}>
-                    {isCompleted ? <CheckCircle2 size={14} /> : <StepIcon size={14} />}
+                  <div className="relative shrink-0">
+                    <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 transition ${
+                      isActive ? 'bg-green-500 border-green-500 text-white' : 'border-gray-300 text-gray-400'
+                    }`}>
+                      {isCompleted ? <CheckCircle2 size={14} /> : <StepIcon size={14} />}
+                    </div>
+                    {showErrorSummary && errorEntries.some(([f]) => FIELD_META[f]?.step === step.number) && (
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+                        {errorEntries.filter(([f]) => FIELD_META[f]?.step === step.number).length}
+                      </span>
+                    )}
                   </div>
                   {/* Mobile: Show only icons; Desktop: Show labels */}
                   <div className="hidden sm:block ml-1.5">
@@ -462,6 +520,31 @@ const AddMember = () => {
             })}
           </div>
         </div>
+
+        {/* Error summary — stays visible on the current screen (owner request) */}
+        {showErrorSummary && errorEntries.length > 0 && (
+          <div data-error-summary className="mb-4 rounded-xl border border-red-300 bg-red-50 p-4 shadow-sm" role="alert">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-red-700">
+              <AlertCircle size={16} /> {errorEntries.length}টি ভুল আছে — ঠিক করে আবার চেষ্টা করুন
+            </h3>
+            <ul className="mt-2 space-y-1">
+              {errorEntries
+                .sort((a, b) => (FIELD_META[a[0]]?.step ?? 9) - (FIELD_META[b[0]]?.step ?? 9))
+                .map(([field, msg]) => (
+                  <li key={field}>
+                    <button type="button" onClick={() => jumpToField(field)}
+                      className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm text-red-700 transition hover:bg-red-100 active:scale-[0.99]">
+                      <span className="shrink-0 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                        ধাপ {FIELD_META[field]?.step ?? '-'}: {steps[(FIELD_META[field]?.step ?? 1) - 1]?.bnTitle}
+                      </span>
+                      <span><strong>{FIELD_META[field]?.label || field}:</strong> {msg}</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+            <p className="mt-1 text-xs text-red-500">কোনো লাইনে চাপ দিলে সরাসরি সেই ফিল্ডে নিয়ে যাবে।</p>
+          </div>
+        )}
 
         {/* Form Container - Simplified card, full width on mobile */}
         <div className="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm">
@@ -483,7 +566,7 @@ const AddMember = () => {
                         সদস্য আইডি (Member ID) <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
-                        <input type="text" value={formData.membership.memberId}
+                        <input type="text" data-field="membership.memberId" value={formData.membership.memberId}
                           onChange={(e) => {
                             const value = e.target.value.toUpperCase();
                             handleInputChange('membership.memberId', value);
@@ -507,7 +590,7 @@ const AddMember = () => {
                         <Calendar size={14} className="text-blue-500" />
                         Join Date <span className="text-red-500">*</span>
                       </label>
-                      <input type="date" value={formData.membership.dateOfJoin}
+                      <input type="date" data-field="membership.dateOfJoin" value={formData.membership.dateOfJoin}
                         onChange={(e) => handleInputChange('membership.dateOfJoin', e.target.value)}
                         className={inputClass()} />
                     </div>
@@ -517,7 +600,7 @@ const AddMember = () => {
                         <User size={14} className="text-blue-500" />
                         First Name <span className="text-red-500">*</span>
                       </label>
-                      <input type="text" value={formData.personal.firstName}
+                      <input type="text" data-field="personal.firstName" value={formData.personal.firstName}
                         onChange={(e) => handleInputChange('personal.firstName', e.target.value)}
                         className={inputClass('personal.firstName')}
                         placeholder="প্রথম নাম লিখুন" />
@@ -540,7 +623,7 @@ const AddMember = () => {
                         <User size={14} className="text-blue-500" />
                         Last Name <span className="text-red-500">*</span>
                       </label>
-                      <input type="text" value={formData.personal.lastName}
+                      <input type="text" data-field="personal.lastName" value={formData.personal.lastName}
                         onChange={(e) => handleInputChange('personal.lastName', e.target.value)}
                         className={inputClass('personal.lastName')}
                         placeholder="উপনাম লিখুন" />
@@ -560,10 +643,12 @@ const AddMember = () => {
                         <Phone size={14} className="text-blue-500" />
                         Mobile Number <span className="text-red-500">*</span>
                       </label>
-                      <input type="tel" value={formData.personal.phone}
-                        onChange={(e) => handleInputChange('personal.phone', e.target.value)}
-                        className={inputClass('personal.phone')}
-                        placeholder="01XXXXXXXXX" />
+                      <PhoneInput fieldId="personal.phone" hasError={!!getError('personal.phone')}
+                        value={formData.personal.phone}
+                        onChange={(v) => handleInputChange('personal.phone', v)} />
+                      {formData.personal.phone && !getError('personal.phone') && (
+                        <p className="text-xs text-gray-500 mt-1">সেভ হবে: {formatPhoneDisplay(formData.personal.phone)}</p>
+                      )}
                       {getError('personal.phone') && <p className="text-xs text-red-500 mt-1 flex items-center gap-1"><AlertCircle size={10} />{getError('personal.phone')}</p>}
                     </div>
 
@@ -572,10 +657,10 @@ const AddMember = () => {
                         <Phone size={14} className="text-gray-400" />
                         Alternate Phone
                       </label>
-                      <input type="tel" value={formData.personal.alternatePhone}
-                        onChange={(e) => handleInputChange('personal.alternatePhone', e.target.value)}
-                        className={inputClass()}
-                        placeholder="01XXXXXXXXX" />
+                      <PhoneInput fieldId="personal.alternatePhone" hasError={!!getError('personal.alternatePhone')}
+                        value={formData.personal.alternatePhone}
+                        onChange={(v) => handleInputChange('personal.alternatePhone', v)} />
+                      {getError('personal.alternatePhone') && <p className="text-xs text-red-500 mt-1 flex items-center gap-1"><AlertCircle size={10} />{getError('personal.alternatePhone')}</p>}
                     </div>
 
                     <div>
@@ -583,10 +668,11 @@ const AddMember = () => {
                         <Mail size={14} className="text-gray-400" />
                         Email Address
                       </label>
-                      <input type="email" value={formData.personal.email}
+                      <input type="email" data-field="personal.email" value={formData.personal.email}
                         onChange={(e) => handleInputChange('personal.email', e.target.value)}
                         className={inputClass()}
                         placeholder="name@example.com" />
+                      {getError('personal.email') && <p className="text-xs text-red-500 mt-1 flex items-center gap-1"><AlertCircle size={10} />{getError('personal.email')}</p>}
                     </div>
 
                     <div>
@@ -605,7 +691,7 @@ const AddMember = () => {
                         <Calendar size={14} className="text-blue-500" />
                         Date of Birth <span className="text-red-500">*</span>
                       </label>
-                      <input type="date" value={formData.personal.dateOfBirth}
+                      <input type="date" data-field="personal.dateOfBirth" value={formData.personal.dateOfBirth}
                         onChange={(e) => handleInputChange('personal.dateOfBirth', e.target.value)}
                         className={inputClass('personal.dateOfBirth')} />
                       {getError('personal.dateOfBirth') && <p className="text-xs text-red-500 mt-1 flex items-center gap-1"><AlertCircle size={10} />{getError('personal.dateOfBirth')}</p>}
@@ -664,7 +750,7 @@ const AddMember = () => {
                             <User size={14} className="text-blue-500" />
                             পিতার নাম <span className="text-red-500">*</span>
                           </label>
-                          <input type="text" value={formData.family.fatherName}
+                          <input type="text" data-field="family.fatherName" value={formData.family.fatherName}
                             onChange={(e) => handleInputChange('family.fatherName', e.target.value)}
                             className={inputClass('family.fatherName')}
                             placeholder="পিতার নাম লিখুন" />
@@ -675,7 +761,7 @@ const AddMember = () => {
                             <User size={14} className="text-blue-500" />
                             মাতার নাম <span className="text-red-500">*</span>
                           </label>
-                          <input type="text" value={formData.family.motherName}
+                          <input type="text" data-field="family.motherName" value={formData.family.motherName}
                             onChange={(e) => handleInputChange('family.motherName', e.target.value)}
                             className={inputClass('family.motherName')}
                             placeholder="মাতার নাম লিখুন" />
@@ -717,10 +803,10 @@ const AddMember = () => {
                             <Phone size={14} className="text-pink-500" />
                             মনোনীত ব্যক্তির ফোন
                           </label>
-                          <input type="tel" value={formData.family.nominee.phone}
-                            onChange={(e) => handleInputChange('family.nominee.phone', e.target.value)}
-                            className={inputClass()}
-                            placeholder="মনোনীত ব্যক্তির ফোন নম্বর" />
+                          <PhoneInput fieldId="family.nominee.phone" hasError={!!getError('family.nominee.phone')}
+                            value={formData.family.nominee.phone}
+                            onChange={(v) => handleInputChange('family.nominee.phone', v)} />
+                          {getError('family.nominee.phone') && <p className="mt-1 text-xs text-red-500 flex items-center gap-1"><AlertCircle size={10} />{getError('family.nominee.phone')}</p>}
                         </div>
                       </div>
                     </div>
@@ -744,10 +830,10 @@ const AddMember = () => {
                             <Phone size={14} className="text-amber-500" />
                             ফোন নম্বর
                           </label>
-                          <input type="tel" value={formData.emergencyContact.phone}
-                            onChange={(e) => handleInputChange('emergencyContact.phone', e.target.value)}
-                            className={inputClass()}
-                            placeholder="ফোন নম্বর" />
+                          <PhoneInput fieldId="emergencyContact.phone" hasError={!!getError('emergencyContact.phone')}
+                            value={formData.emergencyContact.phone}
+                            onChange={(v) => handleInputChange('emergencyContact.phone', v)} />
+                          {getError('emergencyContact.phone') && <p className="mt-1 text-xs text-red-500 flex items-center gap-1"><AlertCircle size={10} />{getError('emergencyContact.phone')}</p>}
                         </div>
                         <div>
                           <label className="text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
@@ -781,7 +867,7 @@ const AddMember = () => {
                             <CreditCard size={14} className="text-blue-500" />
                             শেয়ার সংখ্যা (ন্যূনতম: {minShare}, সর্বোচ্চ: {maxShare})
                           </label>
-                          <select value={formData.membership.shareCount}
+                          <select data-field="membership.shareCount" value={formData.membership.shareCount}
                             onChange={(e) => handleInputChange('membership.shareCount', parseInt(e.target.value))}
                             className={inputClass('membership.shareCount')}>
                             {Array.from({ length: Math.min(maxShare, 20) }, (_, i) => i + minShare).map(n => <option key={n} value={n}>{n} শেয়ার</option>)}
@@ -842,14 +928,15 @@ const AddMember = () => {
                       <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center gap-2">
                         <MapPin size={20} className="text-purple-500" /> ঠিকানা
                       </h3>
-                      <AddressSelect value={{ division: formData.address.division, district: formData.address.district, upazila: formData.address.upazila, union: formData.address.union, village: formData.address.village }}
-                        onChange={handleAddressChange} errors={{ division: errors['address.division'], district: errors['address.district'] }} />
+                      <div data-field="address.district"><AddressSelect value={{ division: formData.address.division, district: formData.address.district, upazila: formData.address.upazila, union: formData.address.union, village: formData.address.village }}
+                        onChange={handleAddressChange} errors={{ division: errors['address.division'], district: errors['address.district'] }} /></div>
+                      {getError('address.district') && <p className="mt-1 text-xs text-red-500 flex items-center gap-1"><AlertCircle size={10} />{getError('address.district')}</p>}
                       <div className="mt-4">
                         <label className="text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
                           <MapPin size={14} className="text-blue-500" />
                           বর্তমান ঠিকানা <span className="text-red-500">*</span>
                         </label>
-                        <textarea value={formData.address.presentAddress}
+                        <textarea data-field="address.presentAddress" value={formData.address.presentAddress}
                           onChange={(e) => handleInputChange('address.presentAddress', e.target.value)} rows={2}
                           className={inputClass('address.presentAddress')}
                           placeholder="বর্তমান ঠিকানা লিখুন" />
@@ -866,7 +953,7 @@ const AddMember = () => {
                             <MapPin size={14} className="text-gray-400" />
                             স্থায়ী ঠিকানা
                           </label>
-                          <textarea value={formData.address.permanentAddress}
+                          <textarea data-field="address.permanentAddress" value={formData.address.permanentAddress}
                             onChange={(e) => handleInputChange('address.permanentAddress', e.target.value)} rows={2}
                             className={inputClass('address.permanentAddress')}
                             placeholder="স্থায়ী ঠিকানা লিখুন" />
@@ -902,7 +989,7 @@ const AddMember = () => {
                       <div className="grid grid-cols-2 gap-3 text-xs">
                         <div><span className="text-gray-600">সদস্য আইডি:</span> <span className="ml-2 font-medium">{formData.membership.memberId}</span></div>
                         <div><span className="text-gray-600">নাম:</span> <span className="ml-2 font-medium">{formData.personal.fullName}</span></div>
-                        <div><span className="text-gray-600">ফোন:</span> <span className="ml-2 font-medium">{formData.personal.phone}</span></div>
+                        <div><span className="text-gray-600">ফোন:</span> <span className="ml-2 font-medium">{formatPhoneDisplay(formData.personal.phone)}</span></div>
                         <div><span className="text-gray-600">পেশা:</span> <span className="ml-2 font-medium">{formData.personal.occupation || '-'}</span></div>
                         <div><span className="text-gray-600">জরুরি যোগাযোগ:</span> <span className="ml-2 font-medium">{formData.emergencyContact.name || '-'}</span></div>
                         <div><span className="text-gray-600">মাসিক ফি:</span> <span className="ml-2 font-medium">৳{formData.membership.monthlyFee}</span></div>
