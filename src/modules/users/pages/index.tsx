@@ -54,7 +54,7 @@ const UsersList: React.FC = () => {
       // Get all users from Supabase with embedded member details
       const { data, error } = await supabase
         .from('users')
-        .select('id, email, role, created_at, last_login_at, is_active, members(member_number, name, phone)');
+        .select('id, email, role, created_at, last_login_at, is_active, members!members_user_id_fkey(member_number, name, phone)');
 
       if (error) throw error;
 

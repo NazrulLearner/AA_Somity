@@ -17,6 +17,22 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
+/**
+ * Throwaway client for admin-side account creation (signUp for a member
+ * without hijacking the admin session). MUST use a distinct storageKey
+ * and no persistence, otherwise GoTrue warns about multiple instances
+ * sharing the same storage key.
+ */
+export const createSecondaryClient = () =>
+  createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'aa-somity-secondary-auth',
+    },
+  });
+
 // Database types (generated from Supabase CLI: `supabase gen types typescript --project-id <ref> > src/types/database.ts`)
 export type Database = {
   public: {
@@ -264,9 +280,6 @@ interface MemberRow {
   member_number: string;
   name: string;
   name_bn: string | null;
-  first_name: string | null;
-  middle_name: string | null;
-  last_name: string | null;
   father_name: string | null;
   mother_name: string | null;
   spouse_name: string | null;
@@ -297,9 +310,6 @@ interface MemberInsert {
   member_number: string;
   name: string;
   name_bn?: string | null;
-  first_name?: string | null;
-  middle_name?: string | null;
-  last_name?: string | null;
   father_name?: string | null;
   mother_name?: string | null;
   spouse_name?: string | null;
@@ -329,9 +339,6 @@ interface MemberUpdate {
   member_number?: string;
   name?: string;
   name_bn?: string | null;
-  first_name?: string | null;
-  middle_name?: string | null;
-  last_name?: string | null;
   father_name?: string | null;
   mother_name?: string | null;
   spouse_name?: string | null;

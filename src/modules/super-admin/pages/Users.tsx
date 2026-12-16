@@ -66,31 +66,7 @@ const UsersPage: React.FC = () => {
     } catch (error) {
       console.error('Error loading users:', error);
       setDataUnavailable(true);
-      // Show sample data as fallback
-      setUsers([
-        {
-          id: 'sample-1',
-          email: 'admin@aa-somity.com',
-          fullName: 'System Admin',
-          phone: '+8801712345678',
-          role: 'super_admin',
-          memberId: '',
-          status: 'active',
-          createdAt: new Date().toISOString(),
-          lastLoginAt: new Date().toISOString(),
-        },
-        {
-          id: 'sample-2',
-          email: 'cashier@aa-somity.com',
-          fullName: 'Cashier User',
-          phone: '+8801812345678',
-          role: 'cashier',
-          memberId: '',
-          status: 'active',
-          createdAt: new Date().toISOString(),
-          lastLoginAt: new Date().toISOString(),
-        },
-      ]);
+      setUsers([]); // no fake data — banner shows instead
     } finally {
       setLoading(false);
     }

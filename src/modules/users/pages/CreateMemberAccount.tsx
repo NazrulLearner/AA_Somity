@@ -1,11 +1,10 @@
-﻿// src/modules/users/pages/CreateMemberAccount.tsx
+// src/modules/users/pages/CreateMemberAccount.tsx
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { supabase } from '../../../services/supabase/client';
-import { createClient } from '@supabase/supabase-js';
+import { supabase, createSecondaryClient } from '../../../services/supabase/client';
 import { memberService } from '../../members/services/memberService';
-import { ShieldCheck, Mail, Lock, ArrowLeft, CheckCircle2, Loader2, UserCircle, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Mail, Lock, ArrowLeft, CheckCircle2, Loader2, UserCircle, AlertCircle, Copy, RefreshCw, KeyRound } from 'lucide-react';
 
 interface Member {
   id: string;
@@ -17,6 +16,14 @@ interface Member {
 
 
 type CreateState = 'idle' | 'loading' | 'sent' | 'error';
+type Mode = 'temp' | 'email';
+
+const generateTempPassword = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const arr = new Uint32Array(10);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (n) => chars[n % chars.length]).join('');
+};
 
 export default function CreateMemberAccount() {
   const [members, setMembers] = useState<Member[]>([]);
@@ -26,6 +33,10 @@ export default function CreateMemberAccount() {
   const [state, setState] = useState<CreateState>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>('temp');
+  const [tempPassword, setTempPassword] = useState(() => generateTempPassword());
+  const [createdTempPassword, setCreatedTempPassword] = useState('');
+  const [copied, setCopied] = useState(false);
 
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -107,12 +118,13 @@ export default function CreateMemberAccount() {
       //    NOTE: a true admin "invite user" API needs the service-role
       //    key (Edge Function) — never in the browser. This signUp +
       //    set-password-email flow is the free-tier client-side path.
-      const anonClient = createClient(
-        import.meta.env.VITE_SUPABASE_URL,
-        import.meta.env.VITE_SUPABASE_ANON_KEY,
-        { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
-      );
-      const randomPw = crypto.randomUUID() + crypto.randomUUID();
+      if (mode === 'temp' && tempPassword.trim().length < 6) {
+        setErrorMessage('অস্থায়ী পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+        setState('error');
+        return;
+      }
+      const anonClient = createSecondaryClient();
+      const randomPw = mode === 'temp' ? tempPassword.trim() : crypto.randomUUID() + crypto.randomUUID();
       const { data: authData, error: authError } = await anonClient.auth.signUp({
         email,
         password: randomPw,
@@ -141,8 +153,27 @@ export default function CreateMemberAccount() {
         .eq('id', selectedMember.id);
       if (linkError) throw linkError;
 
-      // 5) Send ONE set-password email. Member clicks the link, lands on
-      //    /reset-password, sets their own password, then logs in.
+      // 5a) Temp-password mode (default): NO email is sent, so the tiny
+      //     free-tier email quota / 429 limit is avoided entirely. This
+      //     requires "Confirm email" OFF in Supabase Auth settings,
+      //     otherwise signUp tries to send a confirmation email (429)
+      //     and the account stays unconfirmed (no session returned).
+      if (mode === 'temp') {
+        if (!authData.session) {
+          setErrorMessage('অ্যাকাউন্ট তৈরি হয়েছে, কিন্তু Supabase-এ "Confirm email" চালু থাকায় ইমেল confirm ছাড়া login হবে না। Supabase Dashboard → Authentication → Providers → Email → "Confirm email" বন্ধ (OFF) করুন, তারপর সদস্যকে এই অস্থায়ী পাসওয়ার্ড দিন।');
+          setCreatedTempPassword(randomPw);
+          setState('error');
+          loadMembersWithoutLogin();
+          return;
+        }
+        setCreatedTempPassword(randomPw);
+        setState('sent');
+        loadMembersWithoutLogin();
+        return;
+      }
+
+      // 5b) Email mode: send ONE set-password email. Member clicks the
+      //     link, lands on /reset-password, sets password, then logs in.
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
@@ -168,7 +199,7 @@ export default function CreateMemberAccount() {
       if (err.message?.includes('already registered') || err.message?.includes('already been registered'))
         msg = 'এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে।';
       else if ((err as any).status === 429)
-        msg = 'অনেকবার চেষ্টা হয়েছে (rate limit)। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+        msg = 'ইমেল পাঠানোর সীমা শেষ (429 rate limit)। Supabase free tier-এ ইমেল কোটা খুব কম। উপরে "অস্থায়ী পাসওয়ার্ড" মোড ব্যবহার করুন — তাতে কোনো ইমেল লাগবে না। (আগে Supabase-এ Confirm email বন্ধ করে নিন।)';
       else if (err.message === 'member-not-found')
         msg = 'সদস্য খুঁজে পাওয়া যায়নি। পাতা refresh করে আবার চেষ্টা করুন।';
       setErrorMessage(msg);
@@ -182,6 +213,12 @@ export default function CreateMemberAccount() {
     setLoginEmail('');
     setState('idle');
     setErrorMessage('');
+    setCreatedTempPassword('');
+    setTempPassword(generateTempPassword());
+  };
+
+  const copyText = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* manual copy */ }
   };
 
   return (
@@ -230,11 +267,26 @@ export default function CreateMemberAccount() {
                   {selectedMember?.fullName} —{' '}
                   <span className="text-[hsl(160,84%,19%)]">{selectedMember?.memberId}</span>
                 </p>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  লগইন অ্যাকাউন্ট তৈরি ও সদস্যের সঙ্গে link হয়েছে।{' '}
-                  <span className="font-medium">{loginEmail}</span> ঠিকানায় পাসওয়ার্ড সেট করার লিংক পাঠানো হয়েছে। লিংকে click করে সদস্য নিজের পাসওয়ার্ড সেট করে login করবেন।
-                  সদস্যকে তাদের ইনবক্স চেক করতে বলুন।
-                </p>
+                {createdTempPassword ? (
+                  <div className="text-left space-y-2">
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      লগইন অ্যাকাউন্ট তৈরি ও সদস্যের সঙ্গে link হয়েছে। নিচের অস্থায়ী পাসওয়ার্ডটা সদস্যকে নিজে দিন (WhatsApp / সামনাসামনি)। সদস্য এই পাসওয়ার্ড দিয়ে login করে Settings → Account থেকে নিজের পাসওয়ার্ড বদলে নেবেন।
+                    </p>
+                    <div className="flex items-center gap-2 bg-white border border-emerald-200 rounded-lg px-3 py-2">
+                      <KeyRound className="w-4 h-4 text-emerald-600" />
+                      <code className="text-sm font-bold tracking-wide flex-1">{createdTempPassword}</code>
+                      <button type="button" onClick={() => copyText(`আসসালামু আলাইকুম, আপনার সমিতি অ্যাপের login: Email: ${loginEmail}  অস্থায়ী পাসওয়ার্ড: ${createdTempPassword}  Login করে Settings থেকে পাসওয়ার্ড বদলে নেবেন।`)} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                        <Copy className="w-3.5 h-3.5" /> {copied ? 'কপি হয়েছে' : 'WhatsApp বার্তা কপি'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    লগইন অ্যাকাউন্ট তৈরি ও সদস্যের সঙ্গে link হয়েছে।{' '}
+                    <span className="font-medium">{loginEmail}</span> ঠিকানায় পাসওয়ার্ড সেট করার লিংক পাঠানো হয়েছে। লিংকে click করে সদস্য নিজের পাসওয়ার্ড সেট করে login করবেন।
+                    সদস্যকে তাদের ইনবক্স চেক করতে বলুন।
+                  </p>
+                )}
               </div>
               <button
                 onClick={handleResetSearch}
@@ -317,6 +369,35 @@ export default function CreateMemberAccount() {
                 </div>
               )}
 
+              {/* Mode selector */}
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">অ্যাকাউন্ট দেওয়ার উপায়</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => setMode('temp')} className={`py-2.5 rounded-lg text-sm font-semibold border ${mode === 'temp' ? 'bg-[hsl(160,84%,19%)] text-white border-transparent' : 'bg-white text-slate-600 border-slate-200'}`}>অস্থায়ী পাসওয়ার্ড (সুপারিশ)</button>
+                  <button type="button" onClick={() => setMode('email')} className={`py-2.5 rounded-lg text-sm font-semibold border ${mode === 'email' ? 'bg-[hsl(160,84%,19%)] text-white border-transparent' : 'bg-white text-slate-600 border-slate-200'}`}>ইমেলে লিংক</button>
+                </div>
+                {mode === 'temp' ? (
+                  <div className="mt-2 rounded-lg bg-amber-50 border border-amber-100 px-4 py-3 text-xs text-amber-700 leading-relaxed">
+                    একবারের সেটআপ: Supabase Dashboard → <b>Authentication → Providers → Email → "Confirm email" বন্ধ (OFF)</b> করে রাখুন। তাহলে কোনো ইমেল যাবে না, 429 rate-limit-ও আসবে না। অস্থায়ী পাসওয়ার্ড আপনি নিজে সদস্যকে দেবেন।
+                  </div>
+                ) : (
+                  <div className="mt-2 rounded-lg bg-slate-50 border border-slate-100 px-4 py-3 text-xs text-slate-500 leading-relaxed">
+                    সদস্যের ইমেলে পাসওয়ার্ড সেট করার লিংক যাবে। সতর্কতা: Supabase free tier-এ ইমেল কোটা খুব কম, বেশি চেষ্টায় 429 error আসতে পারে।
+                  </div>
+                )}
+              </div>
+
+              {mode === 'temp' && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">অস্থায়ী পাসওয়ার্ড<span className="text-red-400 ml-0.5">*</span></label>
+                  <div className="flex gap-2">
+                    <input type="text" value={tempPassword} onChange={(e) => setTempPassword(e.target.value)} disabled={state === 'loading'} className="flex-1 px-4 py-3 rounded-lg border border-slate-200 bg-white text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-[hsl(160,84%,19%)]/30 disabled:opacity-50" />
+                    <button type="button" onClick={() => setTempPassword(generateTempPassword())} className="inline-flex items-center gap-1 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600"><RefreshCw className="w-3.5 h-3.5" /> নতুন বানান</button>
+                    <button type="button" onClick={() => copyText(tempPassword)} className="inline-flex items-center gap-1 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600"><Copy className="w-3.5 h-3.5" /> {copied ? 'কপি হয়েছে' : 'কপি'}</button>
+                  </div>
+                </div>
+              )}
+
               {/* Login Email */}
               <div>
                 <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
@@ -353,8 +434,13 @@ export default function CreateMemberAccount() {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">কী হবে?</p>
                 <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
                   <li>সদস্যের মেম্বার প্রোফাইলের সাথে এই লগইন অ্যাকাউন্ট যুক্ত হবে</li>
+{mode === 'temp' ? (<>
+                  <li>কোনো ইমেল যাবে না — অস্থায়ী পাসওয়ার্ড আপনি সদস্যকে নিজে দেবেন</li>
+                  <li>সদস্য login করে Settings → Account থেকে পাসওয়ার্ড বদলে নেবেন</li>
+                  </>) : (<>
                   <li>সদস্যের ইমেলে পাসওয়ার্ড সেট করার লিংক যাবে (সমিতির পক্ষ থেকে)</li>
                   <li>সদস্য নিজেই স্থায়ী পাসওয়ার্ড সেট করবেন</li>
+                  </>)}
                 </ul>
               </div>
 
