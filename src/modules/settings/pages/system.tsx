@@ -88,13 +88,16 @@ const SystemSettings: React.FC = () => {
       .eq('id', 'config')
       .maybeSingle();
     const now = new Date().toISOString();
+    // RLS update policy requires updated_by = auth.uid() (null is rejected)
+    const uid = user?.uid || (await supabase.auth.getUser()).data.user?.id;
+    if (!uid) throw new Error('Login session পাওয়া যাচ্ছে না — আবার login করে চেষ্টা করুন');
     const { error } = await supabase
       .from('somity_settings')
       .upsert({
         id: 'config',
         general: { ...((existing?.general as Record<string, any>) || {}), systemSettings },
         updated_at: now,
-        updated_by: user?.uid || null,
+        updated_by: uid,
       }, { onConflict: 'id' });
     if (error) throw error;
   };

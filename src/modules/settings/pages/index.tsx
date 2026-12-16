@@ -7,6 +7,7 @@ import { DEFAULT_SOMITY_SETTINGS } from '../../../types/settings';
 import { toast } from 'sonner';
 import { Loader2, Save, AlertTriangle, X, ChevronLeft, ChevronRight, Settings2 } from 'lucide-react';
 import { useSettingsValidation } from '../hooks/useSettingsValidation';
+import { useAuth } from '../../../app/providers/AuthProvider';
 
 // Settings Components
 import GeneralSettings from '../components/GeneralSettings';
@@ -33,6 +34,7 @@ interface SimpleCollector {
 }
 
 const SomitySettingsPage: React.FC = () => {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<SomitySettings>(DEFAULT_SOMITY_SETTINGS);
   const [originalSettings, setOriginalSettings] = useState<SomitySettings>(DEFAULT_SOMITY_SETTINGS);
   const [loading, setLoading] = useState(true);
@@ -75,9 +77,23 @@ const SomitySettingsPage: React.FC = () => {
 
       if (error && error.code !== 'PGRST116') throw error;
 
-      // DB column is islamic_loan_config; app type uses islamicLoanConfig
-      const loadedSettings = data
-        ? { ...DEFAULT_SOMITY_SETTINGS, ...data, islamicLoanConfig: (data as any).islamic_loan_config || DEFAULT_SOMITY_SETTINGS.islamicLoanConfig }
+      // DB column is islamic_loan_config; app type uses islamicLoanConfig.
+      // Merge per-section: a seed row (insert id only) has {} JSONB columns,
+      // which must not wipe the defaults in the form.
+      const loadedSettings: SomitySettings = data
+        ? {
+            general: { ...DEFAULT_SOMITY_SETTINGS.general, ...((data as any).general || {}) },
+            share: { ...DEFAULT_SOMITY_SETTINGS.share, ...((data as any).share || {}) },
+            fee: { ...DEFAULT_SOMITY_SETTINGS.fee, ...((data as any).fee || {}) },
+            member: { ...DEFAULT_SOMITY_SETTINGS.member, ...((data as any).member || {}) },
+            loan: { ...DEFAULT_SOMITY_SETTINGS.loan, ...((data as any).loan || {}) },
+            islamicLoanConfig: { ...DEFAULT_SOMITY_SETTINGS.islamicLoanConfig, ...((data as any).islamic_loan_config || {}) },
+            collection: { ...DEFAULT_SOMITY_SETTINGS.collection, ...((data as any).collection || {}) },
+            financial: { ...DEFAULT_SOMITY_SETTINGS.financial, ...((data as any).financial || {}) },
+            report: { ...DEFAULT_SOMITY_SETTINGS.report, ...((data as any).report || {}) },
+            security: { ...DEFAULT_SOMITY_SETTINGS.security, ...((data as any).security || {}) },
+            investment: { ...DEFAULT_SOMITY_SETTINGS.investment, ...((data as any).investment || {}) },
+          }
         : DEFAULT_SOMITY_SETTINGS;
 
       setSettings(loadedSettings);
@@ -133,11 +149,23 @@ const SomitySettingsPage: React.FC = () => {
       setSaving(true);
       // Explicit columns only: spreading settingsToSave sent camelCase
       // islamicLoanConfig (no such column) and no id, so the upsert failed.
-      const { error } = await supabase
+      // RLS update policy requires updated_by = auth.uid(); without it the
+      // upsert is rejected whenever the 'config' row already exists.
+      const uid = user?.id || (await supabase.auth.getUser()).data.user?.id;
+      if (!uid) throw new Error('Login session পাওয়া যাচ্ছে না — আবার login করে চেষ্টা করুন');
+      // Preserve hidden keys other pages store inside general JSONB
+      // (systemSettings / platformSettings) instead of clobbering them.
+      const { data: existing } = await supabase
+        .from('somity_settings')
+        .select('general')
+        .eq('id', 'config')
+        .maybeSingle();
+      const existingGeneral = ((existing?.general as Record<string, any>) || {});
+      const { data: saved, error } = await supabase
         .from('somity_settings')
         .upsert({
           id: 'config',
-          general: settingsToSave.general,
+          general: { ...settingsToSave.general, ...(existingGeneral.systemSettings ? { systemSettings: existingGeneral.systemSettings } : {}), ...(existingGeneral.platformSettings ? { platformSettings: existingGeneral.platformSettings } : {}) },
           share: settingsToSave.share,
           fee: settingsToSave.fee,
           member: settingsToSave.member,
@@ -148,10 +176,14 @@ const SomitySettingsPage: React.FC = () => {
           report: settingsToSave.report,
           security: settingsToSave.security,
           investment: settingsToSave.investment,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'id' });
+          updated_at: new Date().toISOString(),
+          updated_by: uid
+        }, { onConflict: 'id' })
+        .select('id')
+        .single();
 
       if (error) throw error;
+      if (!saved) throw new Error('সেটিংস সেভ হয়নি (কোনো row ফেরত আসেনি)');
 
       setOriginalSettings(settingsToSave);
       setShowSaveSuccess(true);

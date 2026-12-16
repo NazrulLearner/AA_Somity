@@ -88,20 +88,22 @@ const Settings: React.FC = () => {
 
   const loadSettings = async () => {
     try {
-      // Use somity_settings table with id='global_platform' for global settings
+      // RLS only allows the id='config' row, so platform settings live
+      // inside its general JSONB under `platformSettings` (a separate
+      // 'global_platform' row can never be read or written under RLS).
       const { data, error } = await supabase
         .from('somity_settings')
         .select('general')
-        .eq('id', 'global_platform')
-        .single();
+        .eq('id', 'config')
+        .maybeSingle();
 
-      if (error && error.code !== 'PGRST116') {
+      if (error) {
         throw error;
       }
 
-      if (data && data.general) {
-        // Convert Date strings back to Date objects if needed, but keep as ISO strings
-        setSettings({ ...defaultSettings, ...data.general });
+      const stored = (data?.general as Record<string, any> | null)?.platformSettings;
+      if (stored) {
+        setSettings({ ...defaultSettings, ...stored });
       } else {
         // Create default settings
         console.log('Global platform settings not found, creating default...');
@@ -126,13 +128,22 @@ const Settings: React.FC = () => {
       updatedBy: user?.id || 'system',
     };
 
+    // RLS update policy requires updated_by = auth.uid() and id='config';
+    // merge into general JSONB so other general settings are not clobbered.
+    const uid = user?.id || (await supabase.auth.getUser()).data.user?.id;
+    if (!uid) throw new Error('Login session পাওয়া যাচ্ছে না — আবার login করে চেষ্টা করুন');
+    const { data: existing } = await supabase
+      .from('somity_settings')
+      .select('general')
+      .eq('id', 'config')
+      .maybeSingle();
     const { error } = await supabase
       .from('somity_settings')
       .upsert({
-        id: 'global_platform',
-        general: saveData,
+        id: 'config',
+        general: { ...((existing?.general as Record<string, any>) || {}), platformSettings: saveData },
         updated_at: now,
-        updated_by: user?.id || null, // updated_by is UUID FK; 'system' string fails
+        updated_by: uid,
       }, { onConflict: 'id' });
 
     if (error) throw error;

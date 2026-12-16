@@ -14,7 +14,7 @@ const DashboardRedirect: React.FC = () => {
   }
 
   if (!user) {
-    return <Navigate to="/welcome" replace />;
+    return <Navigate to="/login" replace />;
   }
 
   if (isSuperAdmin) {
@@ -38,7 +38,8 @@ const DashboardRedirect: React.FC = () => {
     case 'member':
       return <Navigate to="/member-dashboard" replace />;
     default:
-      return <Navigate to="/welcome" replace />;
+      // Unknown/default role: member dashboard (never /welcome — loop)
+      return <Navigate to="/member-dashboard" replace />;
   }
 };
 

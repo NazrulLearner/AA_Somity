@@ -37,6 +37,9 @@ export const RouteRegistry: RouteObject[] = [
       </ProtectedRoute>
     ),
     children: [
+      // /welcome is the role dispatcher used by login/signup redirects;
+      // it was referenced everywhere but never registered (blank screen).
+      { path: "welcome", element: <DashboardRedirect /> },
       ...dashboardRoutes,
       ...teamRoutes,
       ...membersRoutes,
