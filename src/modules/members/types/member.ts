@@ -33,6 +33,8 @@ export interface Member {
     relation: string;
     nid?: string;
     phone?: string;
+    address?: string;
+    dateOfBirth?: string;
     share?: number;
   };
   referenceMemberId?: string;
@@ -110,6 +112,10 @@ export interface SimpleMember {
   id: string;
   memberId: string;
   fullName: string;
+  gender?: string;
+  bloodGroup?: string;
+  occupation?: string;
+  nomineeName?: string;
   phone: string;
   alternatePhone?: string;
   emergencyContact?: {

@@ -328,14 +328,16 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
 
     setSaving(true);
     try {
+      // All nominee sub-fields always sent ('' = clear in DB) so emptying
+      // a field in this form really removes it, not just hides it.
       const nominee: any = {
         name: draft.nomineeName.trim(),
         relation: draft.nomineeRelation.trim(),
+        nid: draft.nomineeNid.trim(),
+        phone: draft.nomineePhone.trim(),
+        address: draft.nomineeAddress.trim(),
+        dateOfBirth: draft.nomineeDob,
       };
-      if (draft.nomineeNid.trim()) nominee.nid = draft.nomineeNid.trim();
-      if (draft.nomineePhone.trim()) nominee.phone = draft.nomineePhone.trim();
-      if (draft.nomineeAddress.trim()) nominee.address = draft.nomineeAddress.trim();
-      if (draft.nomineeDob) nominee.dateOfBirth = draft.nomineeDob;
       if (p.nomineeShare !== undefined && p.nomineeShare !== null) nominee.share = p.nomineeShare;
 
       const updateData: any = {
@@ -347,9 +349,10 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
         alternatePhone: draft.alternatePhone.trim(), // '' clears it in DB
         email: em || undefined,
         dateOfBirth: draft.dob,
-        gender: GENDER_KEY_FROM_BN(draft.genderBn),
-        bloodGroup: draft.bloodGroup,
-        occupation: draft.occupation.trim() || undefined,
+        // Empty gender select = not recorded (null), never silently 'other'.
+        gender: draft.genderBn ? GENDER_KEY_FROM_BN(draft.genderBn) : null,
+        bloodGroup: draft.bloodGroup, // '' clears
+        occupation: draft.occupation.trim(), // '' clears
         fatherName: draft.fatherName.trim(),
         motherName: draft.motherName.trim(),
         spouseName: draft.spouseName.trim() || undefined,

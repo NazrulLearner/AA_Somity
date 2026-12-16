@@ -28,9 +28,14 @@ export interface ProfileChangeRequest {
   reviewedAt?: string;
 }
 
-/** UI field -> Supabase column name */
+/**
+ * UI field -> Supabase column name, for MEMBER self-edit.
+ * blood_group is deliberately absent: the DB self-edit guard
+ * (role-security.sql) rejects member-role changes to blood_group,
+ * gender and nominee_*, so offering it here would fail the whole save.
+ * Occupation is not guard-blocked and stays self-editable.
+ */
 const FIELD_PATH: Partial<Record<EditableKey, string>> = {
-  bloodGroup: 'blood_group',
   occupation: 'occupation',
   phone: 'phone',
   // alternate_phone added by supabase/members-contact-columns.sql;
@@ -38,6 +43,18 @@ const FIELD_PATH: Partial<Record<EditableKey, string>> = {
   alternatePhone: 'alternate_phone',
   email: 'email',
   presentAddress: 'address',
+};
+
+/**
+ * Change-request approval is done by an admin, so guard-blocked fields
+ * (blood group, nominee) CAN be applied here. Keys cover both the
+ * field key and the display label a request may have been stored with.
+ */
+const APPROVAL_FIELD_PATH: Record<string, string> = {
+  ...FIELD_PATH,
+  bloodGroup: 'blood_group',
+  nomineeName: 'nominee_name',
+  Nominee: 'nominee_name',
 };
 
 const PHONE_KEYS: EditableKey[] = ['phone', 'alternatePhone'];
@@ -161,12 +178,12 @@ export const selfProfileService = {
     const fieldKey = Object.keys(fieldChanges)[0] as EditableKey;
     const newValue = fieldChanges[fieldKey]?.new;
 
-    if (FIELD_PATH[fieldKey] && newValue) {
+    if (APPROVAL_FIELD_PATH[fieldKey] && newValue) {
       const value = PHONE_KEYS.includes(fieldKey)
         ? (normalizePhone(newValue) || newValue)
         : newValue;
       await updateMemberRow(d.member_id, {
-        [FIELD_PATH[fieldKey]]: value,
+        [APPROVAL_FIELD_PATH[fieldKey]]: value,
         updated_at: new Date().toISOString(),
       });
     }

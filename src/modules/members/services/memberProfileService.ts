@@ -233,8 +233,9 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
       nomineeRelation: member.nominee_relation || '',
       nomineeNid: member.nominee_nid || '',
       nomineePhone: member.nominee_phone || '',
-      nomineeAddress: '',
-      nomineeDob: '',
+      // select('*') above — undefined until members-nominee-columns.sql runs.
+      nomineeAddress: member.nominee_address || '',
+      nomineeDob: iso(member.nominee_dob),
       nomineePhotoUrl: undefined,
       nomineeShare: undefined,
 

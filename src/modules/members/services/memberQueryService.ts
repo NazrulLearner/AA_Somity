@@ -17,6 +17,10 @@ function toSimpleMember(data: any): SimpleMember {
     id: data.id,
     memberId: data.member_number,
     fullName: fullName,
+    gender: data.gender || '',
+    bloodGroup: data.blood_group || '',
+    occupation: data.occupation || '',
+    nomineeName: data.nominee_name || '',
     phone: data.phone || '',
     // select('*') in getAllMembersRaw — undefined until
     // members-contact-columns.sql runs.

@@ -28,7 +28,8 @@ const initialFormState = {
     email: '',
     nidNumber: '',
     dateOfBirth: '',
-    gender: 'male' as const,
+    // '' = not chosen yet (saved as null) — never silently default to male.
+    gender: '' as '' | 'male' | 'female' | 'other',
     bloodGroup: '',
     occupation: '',
     photoUrl: '',
@@ -389,9 +390,9 @@ const AddMember = () => {
         email: formData.personal.email,
         nidNumber: formData.personal.nidNumber,
         dateOfBirth: formData.personal.dateOfBirth,
-        gender: formData.personal.gender,
-        bloodGroup: formData.personal.bloodGroup,
-        occupation: formData.personal.occupation,
+        gender: formData.personal.gender || null,
+        bloodGroup: formData.personal.bloodGroup || null,
+        occupation: formData.personal.occupation || null,
         photoUrl: formData.personal.photoUrl,
         signatureUrl: formData.personal.signatureUrl,
         fatherName: formData.family.fatherName,
@@ -707,6 +708,36 @@ const AddMember = () => {
                         onChange={(e) => handleInputChange('personal.occupation', e.target.value)}
                         className={inputClass()}
                         placeholder="পেশা/ব্যবসা লিখুন" />
+                    </div>
+
+                    <div>
+                      <label className="text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
+                        <User size={14} className="text-gray-400" />
+                        লিঙ্গ (Gender)
+                      </label>
+                      <select value={formData.personal.gender}
+                        onChange={(e) => handleInputChange('personal.gender', e.target.value)}
+                        className={inputClass()}>
+                        <option value="">নির্বাচন করুন (ঐচ্ছিক)</option>
+                        <option value="male">পুরুষ</option>
+                        <option value="female">মহিলা</option>
+                        <option value="other">অন্যান্য</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
+                        <Heart size={14} className="text-gray-400" />
+                        রক্তের গ্রুপ (Blood Group)
+                      </label>
+                      <select value={formData.personal.bloodGroup}
+                        onChange={(e) => handleInputChange('personal.bloodGroup', e.target.value)}
+                        className={inputClass()}>
+                        <option value="">নির্বাচন করুন (ঐচ্ছিক)</option>
+                        {['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map((g) => (
+                          <option key={g} value={g}>{g}</option>
+                        ))}
+                      </select>
                     </div>
 
                     {/* Profile Photo */}

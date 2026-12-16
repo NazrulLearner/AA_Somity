@@ -28,12 +28,7 @@ const fmtDate = (v?: string) => (v ? formatDateBD(v) : NILL);
 const fmtNum = (v?: number | null) => (v !== undefined && v !== null ? v.toLocaleString('en-US') : NILL);
 const fmtCur = (v?: number | null) => (v !== undefined && v !== null ? `৳${v.toLocaleString('en-US')}` : NILL);
 
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 const GENDER_BN: Record<string, string> = { male: 'পুরুষ', female: 'মহিলা', other: 'অন্যান্য' };
-
-/* Firestore-এ raw gender key, UI-তে Bangla label — save-এর সময় reverse map */
-const GENDER_KEY_FROM_BN = (bn: string): 'male' | 'female' | 'other' =>
-  GENDER_BN.male === bn ? 'male' : GENDER_BN.female === bn ? 'female' : 'other';
 
 /* ─── Card wrapper ───────────────────────────────────────────────── */
 const Card: React.FC<{ title: string; icon: React.ReactNode; accent: string; children: React.ReactNode }> =
@@ -326,9 +321,11 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
         alternatePhone: draft.alternatePhone.trim(), // '' clears it in DB
         email: em || undefined,
         dateOfBirth: draft.dob,
-        gender: GENDER_KEY_FROM_BN(draft.genderBn),
-        bloodGroup: draft.bloodGroup,
-        occupation: draft.occupation.trim() || undefined,
+        // Gender / blood group are NOT sent from self-edit: the DB
+        // self-edit guard (role-security.sql) rejects member-role changes
+        // to them (and nominee), so only an admin edit can save them.
+        // Occupation is not guard-blocked and saves from here ('' clears).
+        occupation: draft.occupation.trim(),
         fatherName: draft.fatherName.trim(),
         motherName: draft.motherName.trim(),
         spouseName: draft.spouseName.trim() || undefined,
@@ -430,7 +427,7 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-[12px] text-amber-800 shadow-sm">
           <span className="font-semibold">Edit mode</span> — নিচের amber-colored input-গুলোতে আপনার তথ্য পরিবর্তন করুন।
           Save দিলে Firestore-এ আপডেট হবে। Membership ও Financial field system-managed, তাই এগুলো edit করা যাবে না।
-          NID, Nominee ও Photo field-গুলো sensitive — শুধু Admin edit করতে পারে, এখানে শুধু দেখা যাচ্ছে।
+          NID, Gender, Blood Group, Nominee ও Photo field-গুলো sensitive — শুধু Admin edit করতে পারে, এখানে শুধু দেখা যাচ্ছে।
         </div>
       )}
       {message && (
@@ -471,8 +468,14 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
                   value={p.nidNumber ? <span className="font-mono">{p.nidNumber}</span> : NILL}
                   icon={<CreditCard size={14} />}
                 />
-                <ERow label="Gender" value={draft.genderBn} onChange={(v) => set({ genderBn: v })} input="select" options={Object.values(GENDER_BN)} icon={<User size={14} />} />
-                <ERow label="Blood Group" value={draft.bloodGroup} onChange={(v) => set({ bloodGroup: v })} input="select" options={BLOOD_GROUPS} icon={<Heart size={14} />} />
+                {/* Gender/blood group: admin-only per DB self-edit guard —
+                    read-only here so a change is never silently dropped. */}
+                <SensitiveRow label="Gender" value={genderDisplay} icon={<User size={14} />} />
+                <SensitiveRow
+                  label="Blood Group"
+                  value={p.bloodGroup ? <BloodGroupBadge group={p.bloodGroup} /> : NILL}
+                  icon={<Heart size={14} />}
+                />
               </>
             ) : (
               <>

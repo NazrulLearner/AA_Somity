@@ -74,6 +74,9 @@ export const OPTIONAL_MEMBER_COLUMNS = [
   'emergency_contact_name',
   'emergency_contact_phone',
   'emergency_contact_relation',
+  // members-nominee-columns.sql — nominee address/DOB had no columns before.
+  'nominee_address',
+  'nominee_dob',
 ] as const;
 
 export const isMissingOptionalColumnError = (err: any, record: Record<string, any>): boolean =>
@@ -171,9 +174,10 @@ export interface CreateMemberParams {
   email?: string;
   nidNumber?: string;
   dateOfBirth: string;
-  gender?: 'male' | 'female' | 'other';
-  bloodGroup?: string;
-  occupation?: string;
+  // null / '' clears the field on update; undefined leaves it untouched.
+  gender?: 'male' | 'female' | 'other' | null;
+  bloodGroup?: string | null;
+  occupation?: string | null;
   photoUrl?: string;
   signatureUrl?: string;
   fatherName: string;
@@ -184,8 +188,13 @@ export interface CreateMemberParams {
     relation: string;
     nid?: string;
     phone?: string;
+    // Stored in nominee_address / nominee_dob (members-nominee-columns.sql).
+    address?: string;
+    dateOfBirth?: string;
+    // No share column/concept in the Somity — accepted for type
+    // compatibility but intentionally not stored.
     share?: number;
-  };
+  } | null;
   referenceMemberId?: string;
   emergencyContact?: {
     name: string;
@@ -254,13 +263,27 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
       ...(params.emergencyContact?.relation?.trim()
         ? { emergency_contact_relation: params.emergencyContact.relation.trim() }
         : {}),
-      nominee_name: params.nominee?.name || null,
-      nominee_relation: params.nominee?.relation || null,
-      nominee_nid: params.nominee?.nid || null,
+      nominee_name: params.nominee?.name?.trim() || null,
+      nominee_relation: params.nominee?.relation?.trim() || null,
+      nominee_nid: params.nominee?.nid?.trim() || null,
       nominee_phone: normalizePhone(params.nominee?.phone) || null,
+      // Only sent when filled; pre-SQL databases retry without them.
+      ...(params.nominee?.address?.trim()
+        ? { nominee_address: params.nominee.address.trim() }
+        : {}),
+      ...(params.nominee?.dateOfBirth
+        ? { nominee_dob: params.nominee.dateOfBirth }
+        : {}),
       email: params.email || null,
       nid: params.nidNumber || null,
       date_of_birth: params.dateOfBirth || null,
+      // Personal fields — columns existed since the first schema but were
+      // never wired into create, so they were silently dropped.
+      gender: (params.gender === 'male' || params.gender === 'female' || params.gender === 'other')
+        ? params.gender
+        : null,
+      blood_group: params.bloodGroup?.trim() || null,
+      occupation: params.occupation?.trim() || null,
       father_name: params.fatherName || null,
       mother_name: params.motherName || null,
       spouse_name: params.spouseName || null,
@@ -286,7 +309,7 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
     if (error && isMissingOptionalColumnError(error, dbRecord)) {
       // intended_role / contact columns not in DB yet (SQL not run) —
       // save the member without them rather than failing the whole add.
-      console.warn('members optional columns missing (run role-security.sql / members-contact-columns.sql); retrying without them');
+      console.warn('members optional columns missing (run role-security.sql / members-contact-columns.sql / members-nominee-columns.sql); retrying without them');
       ({ data: inserted, error } = await supabase
         .from('members').insert(withoutOptionalColumns(dbRecord)).select('id').single());
     }
@@ -349,6 +372,21 @@ export const getMemberById = async (idOrMemberNumber: string): Promise<Member | 
       email: data.email || '',
       nidNumber: data.nid || '',
       dateOfBirth: data.date_of_birth || '',
+      gender: data.gender || '',
+      bloodGroup: data.blood_group || '',
+      occupation: data.occupation || '',
+      nominee: (data.nominee_name || data.nominee_relation || data.nominee_nid ||
+        data.nominee_phone || data.nominee_address || data.nominee_dob)
+        ? {
+            name: data.nominee_name || '',
+            relation: data.nominee_relation || '',
+            nid: data.nominee_nid || '',
+            phone: data.nominee_phone || '',
+            // select('*') — undefined until members-nominee-columns.sql runs.
+            address: data.nominee_address || '',
+            dateOfBirth: data.nominee_dob || '',
+          }
+        : undefined,
       fatherName: data.father_name || '',
       motherName: data.mother_name || '',
       spouseName: data.spouse_name || '',
@@ -430,6 +468,29 @@ export const updateMember = async (idOrMemberNumber: string, updates: Partial<Cr
     if (updates.email !== undefined) dbUpdates.email = updates.email;
     if (updates.nidNumber) dbUpdates.nid = updates.nidNumber;
     if (updates.dateOfBirth !== undefined) dbUpdates.date_of_birth = updates.dateOfBirth || null;
+    // Personal fields: undefined = untouched, null/'' = clear in DB.
+    // NOTE self-edit guard (role-security.sql): a 'member' role cannot
+    // change gender/blood_group/nominee_* — the trigger rejects the whole
+    // update. Occupation is not guard-blocked, so self-edit can save it.
+    // Admin/super_admin edits save all of these.
+    if (updates.gender !== undefined) {
+      dbUpdates.gender = (updates.gender === 'male' || updates.gender === 'female' || updates.gender === 'other')
+        ? updates.gender
+        : null;
+    }
+    if (updates.bloodGroup !== undefined) dbUpdates.blood_group = updates.bloodGroup?.trim() || null;
+    if (updates.occupation !== undefined) dbUpdates.occupation = updates.occupation?.trim() || null;
+    if (updates.nominee !== undefined) {
+      // A nominee object replaces all nominee columns; omitted/empty
+      // sub-fields clear (admin edit sends '' for emptied fields).
+      // nominee: null clears the whole nominee.
+      dbUpdates.nominee_name = updates.nominee?.name?.trim() || null;
+      dbUpdates.nominee_relation = updates.nominee?.relation?.trim() || null;
+      dbUpdates.nominee_nid = updates.nominee?.nid?.trim() || null;
+      dbUpdates.nominee_phone = normalizePhone(updates.nominee?.phone) || null;
+      dbUpdates.nominee_address = updates.nominee?.address?.trim() || null;
+      dbUpdates.nominee_dob = updates.nominee?.dateOfBirth || null;
+    }
     if (updates.fatherName) dbUpdates.father_name = updates.fatherName;
     if (updates.motherName) dbUpdates.mother_name = updates.motherName;
     if (updates.spouseName !== undefined) dbUpdates.spouse_name = updates.spouseName;
@@ -443,7 +504,7 @@ export const updateMember = async (idOrMemberNumber: string, updates: Partial<Cr
       .update(dbUpdates)
       .eq('id', id);
     if (error && isMissingOptionalColumnError(error, dbUpdates)) {
-      console.warn('members optional columns missing (run role-security.sql / members-contact-columns.sql); retrying without them');
+      console.warn('members optional columns missing (run role-security.sql / members-contact-columns.sql / members-nominee-columns.sql); retrying without them');
       ({ error } = await supabase.from('members').update(withoutOptionalColumns(dbUpdates)).eq('id', id));
     }
 
