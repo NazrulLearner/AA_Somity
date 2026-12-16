@@ -2,7 +2,8 @@
 import {
   type User as SupabaseUser
 } from '@supabase/supabase-js';
-import { supabase } from '../../../services/supabase/client';
+import { supabase, signUpMemberAccount } from '../../../services/supabase/client';
+import { isAssignableRole } from '../../../constants/roles';
 import type { UserRole } from '../../../types/common';
 
 // Local types to maintain backward compatibility with components using this service
@@ -40,54 +41,38 @@ export interface CreateUserAccountParams {
  * but we'll do it explicitly here for consistency with the legacy flow.
  */
 export const createUserAccount = async (params: CreateUserAccountParams): Promise<SupabaseUser> => {
-  try {
-    console.log('📝 Creating user account for:', params.email);
-
-    // 1. Sign up the user in Supabase Auth
-    const { data, error: authError } = await supabase.auth.signUp({
-      email: params.email,
-      password: params.password,
-    });
-
-    if (authError) throw authError;
-    if (!data.user) throw new Error('User creation failed: No user object returned.');
-
-    const user = data.user;
-    const now = new Date().toISOString();
-
-    // 2. Create the user profile in our 'users' table
-    const { error: profileError } = await supabase
-      .from('users')
-      .insert({
-        id: user.id,
-        email: params.email,
-        role: params.role,
-        last_login_at: now,
-      });
-
-    if (profileError) {
-      console.error('❌ Error creating user profile record:', profileError);
-      // We don't throw here to avoid failing the whole process if Auth succeeded
-    }
-
-    // 3. Link to member if memberId provided
-    if (params.memberId) {
-      await supabase
-        .from('members')
-        .update({ user_id: user.id })
-        .eq('id', params.memberId);
-    }
-
-    console.log('✅ User account created successfully:', user.id);
-    return user;
-
-  } catch (error: any) {
-    console.error('❌ Error creating user account:', error);
-    if (error.message?.includes('User already registered')) throw new Error('এই ইমেইল আগে ব্যবহার করা হয়েছে। অন্য ইমেইল দিন।');
-    if (error.message?.includes('should be at least')) throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
-    if (error.message?.includes('Invalid email')) throw new Error('সঠিক ইমেইল ঠিকানা দিন।');
-    throw new Error(error.message || 'অ্যাকাউন্ট তৈরি করতে সমস্যা হয়েছে');
+  // Admin-only: verified fresh from DB; RLS enforces it server-side too.
+  // Signup itself always creates role='member' (handle_new_user trigger);
+  // privileged role is promoted afterwards by the admin session only.
+  const { data: me } = await supabase.auth.getUser();
+  const { data: myRow } = me?.user
+    ? await supabase.from('users').select('role, is_active').eq('id', me.user.id).maybeSingle()
+    : { data: null };
+  if (!myRow?.is_active || !['admin', 'super_admin'].includes(myRow.role)) {
+    throw new Error('শুধু অ্যাডমিন/সুপার অ্যাডমিন অ্যাকাউন্ট তৈরি করতে পারবেন।');
   }
+  const role = isAssignableRole(params.role) ? params.role : 'member';
+  if (role === 'super_admin' && myRow.role !== 'super_admin') {
+    throw new Error('সুপার অ্যাডমিন ভূমিকা শুধু সুপার অ্যাডমিনই দিতে পারবেন।');
+  }
+  const { user: authUser } = await signUpMemberAccount(params.email, params.password, params.fullName);
+  if (!authUser || (authUser.identities && authUser.identities.length === 0)) {
+    throw new Error('এই ইমেইল আগে ব্যবহার করা হয়েছে। অন্য ইমেইল দিন।');
+  }
+  await supabase.from('users')
+    .upsert({ id: authUser.id, email: params.email, role: 'member' },
+            { onConflict: 'id', ignoreDuplicates: true });
+  if (role !== 'member') {
+    const { error } = await supabase.from('users')
+      .update({ role, updated_at: new Date().toISOString() }).eq('id', authUser.id);
+    if (error) throw error;
+  }
+  if (params.memberId) {
+    await supabase.from('members')
+      .update({ user_id: authUser.id, intended_role: role })
+      .eq('id', params.memberId);
+  }
+  return authUser as unknown as SupabaseUser;
 };
 
 // ============================================

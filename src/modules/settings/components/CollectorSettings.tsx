@@ -73,21 +73,24 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
 
   const syncUserRoleByMemberId = async (memberId: string, role: 'collector' | 'member') => {
     try {
-      const { data: users, error } = await supabase
-        .from('users')
-        .select('id')
-        .eq('member_id', memberId);
-
+      // users has no member_id column; link is members.user_id -> users.id.
+      // users.role is source of truth; intended_role mirrors it pre-account.
+      const { data: member, error } = await supabase
+        .from('members')
+        .select('id, user_id')
+        .eq('member_number', memberId)
+        .maybeSingle();
       if (error) throw error;
-
-      if (users && users.length > 0) {
-        const updates = users.map(user =>
-          supabase
-            .from('users')
-            .update({ role, updated_at: new Date().toISOString() })
-            .eq('id', user.id)
-        );
-        await Promise.all(updates);
+      if (!member) return;
+      await supabase.from('members')
+        .update({ intended_role: role, updated_at: new Date().toISOString() })
+        .eq('id', member.id);
+      if (member.user_id) {
+        const { error: roleError } = await supabase
+          .from('users')
+          .update({ role, updated_at: new Date().toISOString() })
+          .eq('id', member.user_id);
+        if (roleError) throw roleError;
       }
     } catch (error) {
       console.warn(`Could not sync role to users table for member ${memberId}:`, error);

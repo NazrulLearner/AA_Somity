@@ -18,20 +18,34 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 });
 
 /**
- * Throwaway client for admin-side account creation (signUp for a member
- * without hijacking the admin session). MUST use a distinct storageKey
- * and no persistence, otherwise GoTrue warns about multiple instances
- * sharing the same storage key.
+ * Create a member auth account WITHOUT hijacking the admin session and
+ * without instantiating a second GoTrueClient (which logs a
+ * "Multiple GoTrueClient instances" warning). A direct call to the
+ * Auth signup endpoint does the same job with no extra client.
+ * Returns the new user and whether a session was issued (no session
+ * means "Confirm email" is still ON in Supabase Auth settings).
  */
-export const createSecondaryClient = () =>
-  createClient(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-      storageKey: 'aa-somity-secondary-auth',
-    },
+export async function signUpMemberAccount(
+  email: string,
+  password: string,
+  fullName: string,
+): Promise<{ user: { id: string; identities?: unknown[] } | null; hasSession: boolean }> {
+  const res = await fetch(`${supabaseUrl}/auth/v1/signup`, {
+    method: 'POST',
+    headers: { apikey: supabaseAnonKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, data: { full_name: fullName } }),
   });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err: any = new Error(body?.msg || body?.message || body?.error_description || 'Signup failed');
+    err.status = res.status;
+    throw err;
+  }
+  // Confirm-email OFF: { access_token, ..., user }.
+  // Confirm-email ON:  the user object itself, no session.
+  const user = body?.user ?? (body?.id ? body : null);
+  return { user, hasSession: Boolean(body?.access_token) };
+}
 
 // Database types (generated from Supabase CLI: `supabase gen types typescript --project-id <ref> > src/types/database.ts`)
 export type Database = {

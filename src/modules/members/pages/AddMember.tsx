@@ -810,9 +810,11 @@ const AddMember = () => {
                           <select value={formData.membership.role}
                             onChange={(e) => handleInputChange('membership.role', e.target.value as UserRole)}
                             className={inputClass()}>
-                            <option value="admin">অ্যাডমিন</option><option value="president">প্রেসিডেন্ট</option>
-                            <option value="manager">ম্যানেজার</option><option value="accountant">অ্যাকাউন্ট্যান্ট</option>
-                            <option value="cashier">ক্যাশিয়ার</option><option value="member">সদস্য</option>
+                            {/* president DB enum-এ নেই বলে দেওয়া হয়নি */}
+                            <option value="member">সদস্য</option><option value="collector">কালেক্টর</option>
+                            <option value="cashier">ক্যাশিয়ার</option><option value="accountant">অ্যাকাউন্ট্যান্ট</option>
+                            <option value="manager">ম্যানেজার</option><option value="admin">অ্যাডমিন</option>
+                            <option value="super_admin">সুপার অ্যাডমিন</option>
                           </select>
                         </div>
                         <div>

@@ -10,6 +10,7 @@
 
 import { supabase } from '../../../services/supabase/client';
 import { claimService } from '../../contributions/services/claimService';
+import { isAssignableRole } from '../../../constants/roles';
 import type {
   FeePayment, FinancingItem, InvestmentItem, MemberProfileFullData, OverviewTransaction, PendingClaim, SavingsShareItem,
 } from '../types/profile';
@@ -42,6 +43,17 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
     .single();
 
   if (memberError || !member) throw new MemberNotFoundError(memberId);
+
+  // users.role is source of truth; intended_role pre-account choice.
+  let accountRole: string | undefined;
+  if (member.user_id) {
+    const { data: account } = await supabase
+      .from('users').select('role').eq('id', member.user_id).maybeSingle();
+    accountRole = account?.role;
+  }
+  const displayRole = isAssignableRole(accountRole) ? accountRole
+    : isAssignableRole(member.intended_role) ? member.intended_role
+    : 'member';
 
   // Fetch related data in parallel
   const [
@@ -237,7 +249,7 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
       joinDate: iso(member.join_date),
       membershipType: 'regular',
       position: '',
-      role: 'member',
+      role: displayRole,
       status,
       referenceMemberId: '',
       // No share/fee columns on members — undefined renders '—', never fake numbers.

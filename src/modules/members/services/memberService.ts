@@ -6,6 +6,7 @@ import type { Member, MemberStatus, UserRole } from '../../../types';
 import { compressImageToBase64, compressProfilePhoto, compressSignature } from '../utils/imageCompression';
 import { validateMemberData, isValidMemberId, isValidPhone } from './memberValidation';
 import { memberQueryService } from './memberQueryService';
+import { isAssignableRole } from '../../../constants/roles';
 
 // ============================================
 // RE-EXPORTS (Backward Compatibility)
@@ -220,17 +221,28 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
       address: params.address?.presentAddress || null,
       address_bn: params.address?.permanentAddress || null,
       join_date: params.membership?.dateOfJoin || new Date().toISOString().split('T')[0],
+      // Role chosen at add-member time; pre-fills account creation later.
+      // Permission source of truth remains users.role once account exists.
+      ...(isAssignableRole(params.membership?.role)
+        ? { intended_role: params.membership.role }
+        : {}),
       status: (params.membership?.status || 'active') as any,
       user_id: params.uid || null,
       created_at: now,
       updated_at: now,
     };
 
-    const { data: inserted, error } = await supabase
+    let { data: inserted, error } = await supabase
       .from('members')
       .insert(dbRecord)
       .select('id')
       .single();
+    if (error && 'intended_role' in dbRecord &&
+        (error.code === '42703' || error.code === 'PGRST204' || /intended_role/.test(error.message || ''))) {
+      const { intended_role: _omit, ...withoutRole } = dbRecord;
+      ({ data: inserted, error } = await supabase
+        .from('members').insert(withoutRole).select('id').single());
+    }
 
     if (error) throw mapMemberDbError(error, memberNumber);
     console.log('✅ Member created successfully in Supabase:', inserted?.id);
@@ -263,6 +275,12 @@ export const getMemberById = async (idOrMemberNumber: string): Promise<Member | 
     if (!data) return null;
 
     const nameParts = namePartsFromRow(data);
+    let accountRole: string | undefined;
+    if (data.user_id) {
+      const { data: account } = await supabase
+        .from('users').select('role').eq('id', data.user_id).maybeSingle();
+      accountRole = account?.role;
+    }
     return {
       id: data.id,
       memberId: data.member_number,
@@ -290,6 +308,9 @@ export const getMemberById = async (idOrMemberNumber: string): Promise<Member | 
         dateOfJoin: data.join_date || '',
         status: data.status || 'active',
         position: 'Member',
+        role: (isAssignableRole(accountRole) ? accountRole
+          : isAssignableRole(data.intended_role) ? data.intended_role
+          : 'member') as UserRole,
         // No share/fee columns on members table — 0 = not recorded, never fake numbers.
         shareCount: 0,
         monthlyFee: 0,
@@ -350,11 +371,17 @@ export const updateMember = async (idOrMemberNumber: string, updates: Partial<Cr
     if (updates.address?.presentAddress) dbUpdates.address = updates.address.presentAddress;
     if (updates.membership?.status) dbUpdates.status = updates.membership.status;
     if (updates.uid !== undefined) dbUpdates.user_id = updates.uid;
+    if (isAssignableRole(updates.membership?.role)) dbUpdates.intended_role = updates.membership.role;
 
-    const { error } = await supabase
+    let { error } = await supabase
       .from('members')
       .update(dbUpdates)
       .eq('id', id);
+    if (error && 'intended_role' in dbUpdates &&
+        (error.code === '42703' || error.code === 'PGRST204' || /intended_role/.test(error.message || ''))) {
+      const { intended_role: _omit, ...withoutRole } = dbUpdates;
+      ({ error } = await supabase.from('members').update(withoutRole).eq('id', id));
+    }
 
     if (error) throw mapMemberDbError(error, updates.memberId);
     console.log('✅ Member updated successfully:', id);

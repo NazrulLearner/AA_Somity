@@ -3,6 +3,7 @@
 
 import { supabase } from '../../../services/supabase/client';
 import type { SimpleMember, MemberStatus, UserRole } from '../../../types';
+import { isAssignableRole } from '../../../constants/roles';
 
 /**
  * 🔍 Member Query Service - Supabase version
@@ -20,7 +21,11 @@ function toSimpleMember(data: any): SimpleMember {
     email: data.email || '',
     photoUrl: data.photo_url || '',
     position: '', // Not in basic member table - would need join
-    role: 'member', // Default - would need join for actual role
+    // users.role is source of truth; intended_role is the add-member
+    // choice before an account exists.
+    role: (isAssignableRole(data.account?.role) ? data.account.role
+      : isAssignableRole(data.intended_role) ? data.intended_role
+      : 'member') as UserRole,
     status: data.status || 'active',
     shareCount: 0, // Would need membership table join
     monthlyFee: 0,
@@ -135,7 +140,7 @@ export const memberQueryService = {
     try {
       const { data, error } = await supabase
         .from('members')
-        .select('*')
+        .select('*, account:users!members_user_id_fkey(role)')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
