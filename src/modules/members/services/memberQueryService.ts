@@ -11,7 +11,7 @@ import type { SimpleMember, MemberStatus, UserRole } from '../../../types';
 
 // Map Supabase member row to SimpleMember
 function toSimpleMember(data: any): SimpleMember {
-  const fullName = (data.name || '');
+  const fullName = [data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' ') || data.name || '';
   return {
     id: data.id,
     memberId: data.member_number,

@@ -163,7 +163,7 @@ const AddMember = () => {
 
   // Generate full name
   useEffect(() => {
-    const fullName = `${formData.personal.firstName} ${formData.personal.middleName || ''} ${formData.personal.lastName}`.trim();
+    const fullName = [formData.personal.firstName, formData.personal.middleName, formData.personal.lastName].map(s => (s || '').trim()).filter(Boolean).join(' ');
     setFormData(prev => ({ ...prev, personal: { ...prev.personal, fullName } }));
   }, [formData.personal.firstName, formData.personal.middleName, formData.personal.lastName]);
 
@@ -386,6 +386,10 @@ const AddMember = () => {
 
     } catch (error: any) {
       console.error('Error saving member:', error);
+      if ((error.message || '').includes('আগেই ব্যবহার করা হয়েছে')) {
+        setErrors(prev => ({ ...prev, 'membership.memberId': error.message }));
+        setCurrentStep(1);
+      }
       toast.error(`❌ ত্রুটি: ${error.message}`);
     } finally {
       setLoading(false);
@@ -476,7 +480,7 @@ const AddMember = () => {
                     <div className="md:col-span-2">
                       <label className=" text-sm font-medium text-gray-700 mb-1 flex items-center gap-2">
                         <IdCard size={16} className="text-blue-500" />
-                        Member ID <span className="text-red-500">*</span>
+                        সদস্য আইডি (Member ID) <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
                         <input type="text" value={formData.membership.memberId}
@@ -487,7 +491,7 @@ const AddMember = () => {
                           }}
                           onBlur={(e) => validateMemberId(e.target.value)}
                           className={`${inputClass('membership.memberId')} pr-10`}
-                          placeholder="Enter unique Member ID (e.g., MEM001, M001)" maxLength={20} />
+                          placeholder="সমিতির নিজস্ব সদস্য আইডি লিখুন (যেমন MEM001)" maxLength={20} />
                         {errors['membership.memberId'] ? (
                           <AlertCircle className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-red-500" />
                         ) : formData.membership.memberId?.trim() ? (

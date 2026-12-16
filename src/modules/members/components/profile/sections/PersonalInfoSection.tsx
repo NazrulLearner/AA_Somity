@@ -319,7 +319,8 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
    * • nominee subdocument-এ address/dateOfBirth Member type-এ নেই → scoped cast,
    *   share field ঠিক রাখা হয় যাতে Firestore replace-এ wipe না হয় */
   const handleSave = async () => {
-    if (!draft.fullName.trim()) { setMessage({ ok: false, text: 'নাম অবশ্যই দিতে হবে।' }); return; }
+    if (!draft.firstName.trim()) { setMessage({ ok: false, text: 'প্রথম নাম আবশ্যক।' }); return; }
+    if (!draft.lastName.trim()) { setMessage({ ok: false, text: 'উপনাম (শেষ নাম) আবশ্যক।' }); return; }
     if (!draft.phone.trim()) { setMessage({ ok: false, text: 'মোবাইল নম্বর অবশ্যই দিতে হবে।' }); return; }
     if (draft.dob && new Date(draft.dob) > new Date()) { setMessage({ ok: false, text: 'জন্ম তারিখ ভবিষ্যতের হতে পারে না।' }); return; }
     const em = draft.email.trim();
@@ -341,7 +342,7 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
         firstName: draft.firstName.trim(),
         middleName: draft.middleName.trim() || undefined,
         lastName: draft.lastName.trim(),
-        fullName: draft.fullName.trim(),
+        fullName: [draft.firstName, draft.middleName, draft.lastName].map(s => s.trim()).filter(Boolean).join(' '),
         phone: draft.phone.trim(),
         alternatePhone: draft.alternatePhone.trim() || undefined,
         email: em || undefined,
@@ -531,10 +532,10 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
                   <div className="flex-shrink-0 w-full sm:w-36 lg:w-40 text-[11px] text-amber-700 font-medium">Member ID</div>
                   <span className="flex-1 font-mono text-xs bg-amber-50 px-2 py-0.5 rounded text-amber-700 border border-amber-200">{p.memberId}</span>
                 </div>
-                <ERow label="Full Name" value={draft.fullName} onChange={(v) => set({ fullName: v })} icon={<User size={14} />} />
-                <ERow label="First Name" value={draft.firstName} onChange={(v) => set({ firstName: v })} icon={<User size={14} />} />
+                <ERow label="Full Name (Auto)" value={[draft.firstName, draft.middleName, draft.lastName].map(s => s.trim()).filter(Boolean).join(' ')} onChange={() => {}} disabled icon={<User size={14} />} />
+                <ERow label="First Name *" value={draft.firstName} onChange={(v) => set({ firstName: v })} icon={<User size={14} />} />
                 <ERow label="Middle Name" value={draft.middleName} onChange={(v) => set({ middleName: v })} icon={<User size={14} />} />
-                <ERow label="Last Name" value={draft.lastName} onChange={(v) => set({ lastName: v })} icon={<User size={14} />} />
+                <ERow label="Last Name *" value={draft.lastName} onChange={(v) => set({ lastName: v })} icon={<User size={14} />} />
                 <ERow label="National ID (NID)" value={draft.nidNumber} onChange={(v) => set({ nidNumber: v })} icon={<CreditCard size={14} />} placeholder="NID নম্বর" />
                 <ERow label="Date of Birth" value={draft.dob} onChange={(v) => set({ dob: v })} input="date" icon={<Calendar size={14} />} />
                 <ERow label="Gender" value={draft.genderBn} onChange={(v) => set({ genderBn: v })} input="select" options={Object.values(GENDER_BN)} icon={<User size={14} />} />

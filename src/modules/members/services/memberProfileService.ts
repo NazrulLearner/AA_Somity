@@ -50,7 +50,7 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
       .eq('member_id', member.id)
       .eq('status', 'completed')
       .order('date', { ascending: false }),
-    claimService.listMemberClaims(memberId).catch(() => []),
+    claimService.listMemberClaims(member.id).catch(() => []), // fee_claims.member_id = members.id UUID, not member_number
     supabase
       .from('loans')
       .select('*')
@@ -186,9 +186,9 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
       memberId: member.member_number,
       fullName: (member.name || ''),
       fullNameEn: (member.name || ''),
-      firstName: (member.name || '').split(' ')[0] || '',
-      middleName: '',
-      lastName: (member.name || '').split(' ').slice(1).join(' '),
+      firstName: member.first_name || (member.name || '').trim().split(/\s+/)[0] || '',
+      middleName: member.middle_name || '',
+      lastName: member.last_name || (member.name || '').trim().split(/\s+/).slice(1).join(' '),
       dob: iso(member.date_of_birth),
       gender: GENDER_BN[member.gender] || member.gender || '',
       bloodGroup: member.blood_group || '',
@@ -234,10 +234,11 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
       role: 'member',
       status,
       referenceMemberId: '',
-      shareCount: shareCount,
+      // No share/fee columns on members — undefined renders '—', never fake numbers.
+      shareCount: undefined,
       perShareFee: undefined,
-      monthlyFee: 0,
-      totalShareValue: shareCapital,
+      monthlyFee: undefined,
+      totalShareValue: undefined,
 
       /* G. Financial Information */
       totalSavings: totalFeesPaid,
