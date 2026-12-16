@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { fetchFinanceData, BN_MONTHS, fmtBDT, type FinanceData } from '../../../services/financeInsightsService';
 import FinanceDataBanner from '../../../components/FinanceDataBanner';
+import CycleWealthCard from '../components/CycleWealthCard';
 
 interface Entry { date: string; label: string; debit: number; credit: number; ref?: string | null; }
 
@@ -59,6 +60,7 @@ const MemberLedger: React.FC = () => {
           ))}
         </div>
       )}
+      {member && <CycleWealthCard memberUuid={memberId} />}
       <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm">
         <table className="w-full text-left text-sm">
           <thead className="bg-gray-50 text-gray-600"><tr>

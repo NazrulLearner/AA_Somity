@@ -63,6 +63,13 @@ export const contributionsMenu = [
         roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "super_admin"],
       },
       {
+        key: "contribution_renewal",
+        label: "Renewal / নবায়ন",
+        path: "/contributions/renewal",
+        icon: "calendar-check",
+        roles: ["admin", "super_admin"],
+      },
+      {
         key: "contribution_reports",
         label: "Reports",
         path: "/contributions/reports",

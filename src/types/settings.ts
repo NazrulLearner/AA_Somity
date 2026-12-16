@@ -140,6 +140,14 @@ export interface SomitySettings {
   };
   financial: {
     fiscalYearStart: string;
+    // সমিতি cycle / মেয়াদ (DB financial jsonb-তে snake_case seed থাকতে পারে;
+    // পড়ার সময় দুটোই দেখতে হবে, লেখা হয় camelCase-এ)
+    establishmentDate?: string; // '2021-07-01'
+    currentCycleStart?: string; // '2026-07-01'
+    currentCycleNumber?: number; // 2
+    renewalIntervalYears?: number; // 5
+    openingAmount?: number; // প্রতি সদস্য সংরক্ষিত, নবায়নে সমিতির সিদ্ধান্তে বদলায়
+    monthlyFee?: number; // প্রতি সদস্য মাসিক ফি
     currencySymbol: string;
     currencyCode: string;
     decimalPlaces: number;
@@ -289,6 +297,12 @@ export const DEFAULT_SOMITY_SETTINGS: SomitySettings = {
   },
   financial: {
     fiscalYearStart: 'July-2021',
+    establishmentDate: '2021-07-01',
+    currentCycleStart: '2026-07-01',
+    currentCycleNumber: 2,
+    renewalIntervalYears: 5,
+    openingAmount: 50000,
+    monthlyFee: 1500,
     currencySymbol: '৳',
     currencyCode: 'BDT',
     decimalPlaces: 2,
