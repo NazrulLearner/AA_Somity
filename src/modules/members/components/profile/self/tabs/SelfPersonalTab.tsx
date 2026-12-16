@@ -323,7 +323,7 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
         lastName: draft.lastName.trim(),
         fullName: draft.fullName.trim(),
         phone: draft.phone.trim(),
-        alternatePhone: draft.alternatePhone.trim() || undefined,
+        alternatePhone: draft.alternatePhone.trim(), // '' clears it in DB
         email: em || undefined,
         dateOfBirth: draft.dob,
         gender: GENDER_KEY_FROM_BN(draft.genderBn),

@@ -251,14 +251,28 @@ const AdminOverviewTab: React.FC<Props> = ({ data, snapshot, onPrintId, canPrint
 
           {/* ---- Nominee ---- */}
           <SelfCard title="Nominee & Emergency Contact">
-            {nominations.length > 0 ? (
+            {(nominations.length > 0 || per?.alternatePhone || per?.emergencyContactName || per?.emergencyContactPhone) ? (
               <dl>
-                <Row k="Nominee" v={`${nominations[0].name} (${nominations[0].relation})`} />
-                {nominations[0].nid && <Row k="NID Number" v={<span className="font-mono">{nominations[0].nid}</span>} />}
+                {nominations.length > 0 && (
+                  <Row k="Nominee" v={`${nominations[0].name} (${nominations[0].relation})`} />
+                )}
+                {nominations[0]?.nid && <Row k="NID Number" v={<span className="font-mono">{nominations[0].nid}</span>} />}
                 {per?.alternatePhone && (
                   <Row
                     k="Alt phone"
                     v={<a href={`tel:${per.alternatePhone}`} className="hover:underline">{per.alternatePhone}</a>}
+                  />
+                )}
+                {(per?.emergencyContactName || per?.emergencyContactPhone) && (
+                  <Row
+                    k="Emergency"
+                    v={`${per.emergencyContactName || '—'}${per.emergencyContactRelation ? ` (${per.emergencyContactRelation})` : ''}`}
+                  />
+                )}
+                {per?.emergencyContactPhone && (
+                  <Row
+                    k="Emergency phone"
+                    v={<a href={`tel:${per.emergencyContactPhone}`} className="hover:underline">{per.emergencyContactPhone}</a>}
                   />
                 )}
               </dl>

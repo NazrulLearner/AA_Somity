@@ -405,7 +405,8 @@ const AddMember = () => {
           share: formData.family.nominee.share
         } : undefined,
         referenceMemberId: formData.family.referenceMemberId,
-        emergencyContact: formData.emergencyContact.name ? {
+        // Any one field filled in counts — phone-only must not be dropped.
+        emergencyContact: (formData.emergencyContact.name || formData.emergencyContact.phone || formData.emergencyContact.relation) ? {
           name: formData.emergencyContact.name,
           phone: formData.emergencyContact.phone,
           relation: formData.emergencyContact.relation

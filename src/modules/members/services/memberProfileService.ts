@@ -216,7 +216,11 @@ export const getMemberProfileData = async (memberId: string): Promise<MemberProf
 
       /* B. Contact Information */
       phone: member.phone || '',
-      alternatePhone: '',
+      // select('*') above — undefined until members-contact-columns.sql runs.
+      alternatePhone: member.alternate_phone || '',
+      emergencyContactName: member.emergency_contact_name || '',
+      emergencyContactPhone: member.emergency_contact_phone || '',
+      emergencyContactRelation: member.emergency_contact_relation || '',
       email: member.email || '',
 
       /* C. Family Information */

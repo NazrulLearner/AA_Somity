@@ -18,6 +18,16 @@ function toSimpleMember(data: any): SimpleMember {
     memberId: data.member_number,
     fullName: fullName,
     phone: data.phone || '',
+    // select('*') in getAllMembersRaw — undefined until
+    // members-contact-columns.sql runs.
+    alternatePhone: data.alternate_phone || '',
+    emergencyContact: (data.emergency_contact_name || data.emergency_contact_phone || data.emergency_contact_relation)
+      ? {
+          name: data.emergency_contact_name || '',
+          phone: data.emergency_contact_phone || '',
+          relation: data.emergency_contact_relation || '',
+        }
+      : undefined,
     email: data.email || '',
     photoUrl: data.photo_url || '',
     position: '', // Not in basic member table - would need join
@@ -59,6 +69,7 @@ export const memberQueryService = {
         member.memberId.toLowerCase().includes(term) ||
         member.fullName.toLowerCase().includes(term) ||
         member.phone.includes(term) ||
+        (member.alternatePhone && member.alternatePhone.includes(term)) ||
         (member.email && member.email.toLowerCase().includes(term))
       );
     } catch (error) {

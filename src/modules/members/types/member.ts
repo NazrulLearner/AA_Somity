@@ -111,6 +111,12 @@ export interface SimpleMember {
   memberId: string;
   fullName: string;
   phone: string;
+  alternatePhone?: string;
+  emergencyContact?: {
+    name: string;
+    phone: string;
+    relation: string;
+  };
   email?: string;
   photoUrl?: string;
   position: string;

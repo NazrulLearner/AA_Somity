@@ -344,7 +344,7 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
         lastName: draft.lastName.trim(),
         fullName: [draft.firstName, draft.middleName, draft.lastName].map(s => s.trim()).filter(Boolean).join(' '),
         phone: draft.phone.trim(),
-        alternatePhone: draft.alternatePhone.trim() || undefined,
+        alternatePhone: draft.alternatePhone.trim(), // '' clears it in DB
         email: em || undefined,
         dateOfBirth: draft.dob,
         gender: GENDER_KEY_FROM_BN(draft.genderBn),

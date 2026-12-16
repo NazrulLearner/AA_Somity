@@ -5,6 +5,8 @@
 //   requestChange   -> member_change_requests collection (admin approve করলে apply করবেন)
 
 import { supabase } from '../../../services/supabase/client';
+import { normalizePhone } from '../utils/phone';
+import { isMissingOptionalColumnError, withoutOptionalColumns } from './memberService';
 import type { EditableKey } from '../components/profile/self/selfProfile.constants';
 
 export type ProfilePatch = Partial<Record<EditableKey, string>>;
@@ -31,9 +33,28 @@ const FIELD_PATH: Partial<Record<EditableKey, string>> = {
   bloodGroup: 'blood_group',
   occupation: 'occupation',
   phone: 'phone',
-  // alternatePhone: no alternate_phone column in FINAL members schema — not persisted
+  // alternate_phone added by supabase/members-contact-columns.sql;
+  // writes fall back without it until that SQL has run (see below).
+  alternatePhone: 'alternate_phone',
   email: 'email',
   presentAddress: 'address',
+};
+
+const PHONE_KEYS: EditableKey[] = ['phone', 'alternatePhone'];
+
+/**
+ * Update a members row, retrying without the optional contact columns
+ * if the DB does not have them yet (members-contact-columns.sql not run)
+ * so a self-edit never fails just because the migration is pending.
+ */
+const updateMemberRow = async (memberRowId: string, update: Record<string, any>): Promise<void> => {
+  let { error } = await supabase.from('members').update(update).eq('id', memberRowId);
+  if (error && isMissingOptionalColumnError(error, update)) {
+    console.warn('members optional columns missing (run members-contact-columns.sql); retrying without them');
+    ({ error } = await supabase
+      .from('members').update(withoutOptionalColumns(update)).eq('id', memberRowId));
+  }
+  if (error) throw error;
 };
 
 export const selfProfileService = {
@@ -51,15 +72,15 @@ export const selfProfileService = {
 
     const update: Record<string, any> = { updated_at: new Date().toISOString() };
     (Object.keys(patch) as EditableKey[]).forEach((k) => {
-      if (FIELD_PATH[k]) update[FIELD_PATH[k]] = (patch[k] ?? '').trim();
+      if (!FIELD_PATH[k]) return;
+      const value = (patch[k] ?? '').trim();
+      // Phones stored normalized in E.164; '' clears alternate phone.
+      update[FIELD_PATH[k]] = PHONE_KEYS.includes(k)
+        ? (normalizePhone(value) || (k === 'alternatePhone' ? null : value))
+        : value;
     });
 
-    const { error } = await supabase
-      .from('members')
-      .update(update)
-      .eq('id', member.id);
-
-    if (error) throw error;
+    await updateMemberRow(member.id, update);
     return patch;
   },
 
@@ -141,12 +162,13 @@ export const selfProfileService = {
     const newValue = fieldChanges[fieldKey]?.new;
 
     if (FIELD_PATH[fieldKey] && newValue) {
-      const { error: updateError } = await supabase
-        .from('members')
-        .update({ [FIELD_PATH[fieldKey]]: newValue, updated_at: new Date().toISOString() })
-        .eq('id', d.member_id);
-
-      if (updateError) throw updateError;
+      const value = PHONE_KEYS.includes(fieldKey)
+        ? (normalizePhone(newValue) || newValue)
+        : newValue;
+      await updateMemberRow(d.member_id, {
+        [FIELD_PATH[fieldKey]]: value,
+        updated_at: new Date().toISOString(),
+      });
     }
 
     const now = new Date().toISOString();

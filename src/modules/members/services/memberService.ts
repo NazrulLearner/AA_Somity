@@ -61,6 +61,33 @@ export const assertMemberNumberAvailable = async (memberNumber: string, excludeI
   if (data && data.length > 0) throw duplicateMemberIdError(value);
 };
 
+/**
+ * Columns added by later SQL migrations (role-security.sql,
+ * members-contact-columns.sql). If the code is pulled before that SQL is
+ * run, writes including them fail with 42703/PGRST204 — drop just those
+ * columns and retry so member save never breaks. Once the SQL has run,
+ * the values persist normally.
+ */
+export const OPTIONAL_MEMBER_COLUMNS = [
+  'intended_role',
+  'alternate_phone',
+  'emergency_contact_name',
+  'emergency_contact_phone',
+  'emergency_contact_relation',
+] as const;
+
+export const isMissingOptionalColumnError = (err: any, record: Record<string, any>): boolean =>
+  !!err &&
+  OPTIONAL_MEMBER_COLUMNS.some((c) => c in record) &&
+  (err.code === '42703' || err.code === 'PGRST204' ||
+    OPTIONAL_MEMBER_COLUMNS.some((c) => new RegExp(c).test(err.message || '')));
+
+export const withoutOptionalColumns = (record: Record<string, any>): Record<string, any> => {
+  const copy = { ...record };
+  OPTIONAL_MEMBER_COLUMNS.forEach((c) => delete copy[c]);
+  return copy;
+};
+
 const mapMemberDbError = (err: any, memberNumber?: string): Error => {
   // 23505 = unique_violation (member_number UNIQUE) — race-safe duplicate message
   if (err?.code === '23505' && memberNumber) return duplicateMemberIdError(memberNumber.trim());
@@ -213,6 +240,20 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
       last_name: nameParts.lastName,
       name: nameParts.fullName,
       phone: normalizePhone(params.phone) || null,
+      // Contact columns (members-contact-columns.sql). Only sent when
+      // filled in; pre-SQL databases retry without them (see below).
+      ...(normalizePhone(params.alternatePhone)
+        ? { alternate_phone: normalizePhone(params.alternatePhone) }
+        : {}),
+      ...(params.emergencyContact?.name?.trim()
+        ? { emergency_contact_name: params.emergencyContact.name.trim() }
+        : {}),
+      ...(normalizePhone(params.emergencyContact?.phone)
+        ? { emergency_contact_phone: normalizePhone(params.emergencyContact?.phone) }
+        : {}),
+      ...(params.emergencyContact?.relation?.trim()
+        ? { emergency_contact_relation: params.emergencyContact.relation.trim() }
+        : {}),
       nominee_name: params.nominee?.name || null,
       nominee_relation: params.nominee?.relation || null,
       nominee_nid: params.nominee?.nid || null,
@@ -242,11 +283,12 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
       .insert(dbRecord)
       .select('id')
       .single();
-    if (error && 'intended_role' in dbRecord &&
-        (error.code === '42703' || error.code === 'PGRST204' || /intended_role/.test(error.message || ''))) {
-      const { intended_role: _omit, ...withoutRole } = dbRecord;
+    if (error && isMissingOptionalColumnError(error, dbRecord)) {
+      // intended_role / contact columns not in DB yet (SQL not run) —
+      // save the member without them rather than failing the whole add.
+      console.warn('members optional columns missing (run role-security.sql / members-contact-columns.sql); retrying without them');
       ({ data: inserted, error } = await supabase
-        .from('members').insert(withoutRole).select('id').single());
+        .from('members').insert(withoutOptionalColumns(dbRecord)).select('id').single());
     }
 
     if (error) throw mapMemberDbError(error, memberNumber);
@@ -295,6 +337,15 @@ export const getMemberById = async (idOrMemberNumber: string): Promise<Member | 
       lastName: nameParts.lastName,
       fullName: nameParts.fullName || data.name || '',
       phone: data.phone || '',
+      // select('*') — undefined until members-contact-columns.sql runs.
+      alternatePhone: data.alternate_phone || '',
+      emergencyContact: (data.emergency_contact_name || data.emergency_contact_phone || data.emergency_contact_relation)
+        ? {
+            name: data.emergency_contact_name || '',
+            phone: data.emergency_contact_phone || '',
+            relation: data.emergency_contact_relation || '',
+          }
+        : undefined,
       email: data.email || '',
       nidNumber: data.nid || '',
       dateOfBirth: data.date_of_birth || '',
@@ -367,6 +418,15 @@ export const updateMember = async (idOrMemberNumber: string, updates: Partial<Cr
       dbUpdates.name = merged.fullName;
     }
     if (updates.phone) dbUpdates.phone = normalizePhone(updates.phone);
+    // '' clears the field (profile edit sends '' when emptied).
+    if (updates.alternatePhone !== undefined) {
+      dbUpdates.alternate_phone = normalizePhone(updates.alternatePhone) || null;
+    }
+    if (updates.emergencyContact !== undefined) {
+      dbUpdates.emergency_contact_name = updates.emergencyContact?.name?.trim() || null;
+      dbUpdates.emergency_contact_phone = normalizePhone(updates.emergencyContact?.phone) || null;
+      dbUpdates.emergency_contact_relation = updates.emergencyContact?.relation?.trim() || null;
+    }
     if (updates.email !== undefined) dbUpdates.email = updates.email;
     if (updates.nidNumber) dbUpdates.nid = updates.nidNumber;
     if (updates.dateOfBirth !== undefined) dbUpdates.date_of_birth = updates.dateOfBirth || null;
@@ -382,10 +442,9 @@ export const updateMember = async (idOrMemberNumber: string, updates: Partial<Cr
       .from('members')
       .update(dbUpdates)
       .eq('id', id);
-    if (error && 'intended_role' in dbUpdates &&
-        (error.code === '42703' || error.code === 'PGRST204' || /intended_role/.test(error.message || ''))) {
-      const { intended_role: _omit, ...withoutRole } = dbUpdates;
-      ({ error } = await supabase.from('members').update(withoutRole).eq('id', id));
+    if (error && isMissingOptionalColumnError(error, dbUpdates)) {
+      console.warn('members optional columns missing (run role-security.sql / members-contact-columns.sql); retrying without them');
+      ({ error } = await supabase.from('members').update(withoutOptionalColumns(dbUpdates)).eq('id', id));
     }
 
     if (error) throw mapMemberDbError(error, updates.memberId);

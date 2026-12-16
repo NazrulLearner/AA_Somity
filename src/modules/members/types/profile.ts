@@ -97,6 +97,9 @@ export interface PersonalInformation {
   /* B. Contact */
   phone: string;
   alternatePhone?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  emergencyContactRelation?: string;
   email: string;
 
   /* C. Family */
