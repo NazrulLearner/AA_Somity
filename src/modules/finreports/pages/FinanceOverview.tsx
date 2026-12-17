@@ -1,119 +1,62 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  Wallet, 
-  Building2, 
-  DollarSign,
-  RefreshCw,
-  Download,
-  Eye
-} from 'lucide-react';
+// আর্থিক ওভারভিউ — ব্যাংক ব্যালেন্স, হাতে থাকা, আদায়, ঋণ বকেয়া, বিনিয়োগ (আসল ডেটা)।
+import React, { useEffect, useMemo, useState } from 'react';
+import { fetchFinanceData, fmtBDT, type FinanceData } from '../../../services/financeInsightsService';
+import { fetchBankAccounts, fetchBankTransactions, fetchInvestments, fmtDate,
+  type BankAccountRow, type BankTxRow, type InvestmentRow } from '../../../services/basicPagesService';
+import { PageShell, Loading, StatCard, StatGrid, CardList, LinkCard, DataGate } from '../../../components/BasicPage';
 
-const StatCard = ({ title, value, icon: Icon, trend, color, bgColor }: any) => (
-  <motion.div
-    whileHover={{ y: -5 }}
-    className="bg-white rounded-xl shadow-sm p-5 border border-gray-100"
-  >
-    <div className="flex justify-between items-start">
-      <div>
-        <p className="text-gray-500 text-xs uppercase tracking-wide">{title}</p>
-        <p className="text-2xl font-bold text-gray-800 mt-1">{value}</p>
-        {trend && (
-          <p className={`text-xs mt-2 ${trend > 0 ? 'text-green-600' : 'text-red-600'}`}>
-            {trend > 0 ? '↑' : '↓'} {Math.abs(trend)}% from last month
-          </p>
-        )}
-      </div>
-      <div className={`p-2.5 rounded-xl ${bgColor}`}>
-        <Icon className={`w-5 h-5 ${color}`} />
-      </div>
-    </div>
-  </motion.div>
-);
-
-const AssetsDashboard = () => {
-  const [loading, setLoading] = useState(true);
-
-  const stats = [
-    { title: 'Total Assets', value: '৳ 12,50,000', icon: Wallet, trend: 12, color: 'text-emerald-600', bgColor: 'bg-emerald-50' },
-    { title: 'Cash in Hand', value: '৳ 1,25,000', icon: DollarSign, trend: 8, color: 'text-blue-600', bgColor: 'bg-blue-50' },
-    { title: 'Bank Balance', value: '৳ 5,50,000', icon: Building2, trend: 5, color: 'text-purple-600', bgColor: 'bg-purple-50' },
-    { title: 'Monthly Profit', value: '৳ 45,000', icon: TrendingUp, trend: 15, color: 'text-green-600', bgColor: 'bg-green-50' },
-  ];
-
+const FinanceOverview: React.FC = () => {
+  const [data, setData] = useState<FinanceData | null>(null);
+  const [accounts, setAccounts] = useState<BankAccountRow[]>([]);
+  const [bankTx, setBankTx] = useState<BankTxRow[]>([]);
+  const [investments, setInvestments] = useState<InvestmentRow[]>([]);
   useEffect(() => {
-    setTimeout(() => setLoading(false), 500);
+    fetchFinanceData().then(setData);
+    fetchBankAccounts().then((r) => setAccounts(r.rows));
+    fetchBankTransactions().then((r) => setBankTx(r.rows));
+    fetchInvestments().then((r) => setInvestments(r.rows));
   }, []);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-600"></div>
-      </div>
-    );
-  }
-
+  const s = useMemo(() => {
+    if (!data) return null;
+    const collected = data.contributions.reduce((a, c) => a + c.amount, 0);
+    const deposited = data.deposits.filter((d) => d.status !== 'rejected').reduce((a, d) => a + d.amount, 0);
+    return {
+      collected, holding: collected - deposited,
+      bankBalance: accounts.reduce((a, x) => a + x.current_balance, 0),
+      outstanding: data.loans.reduce((a, l) => a + l.outstanding_amount, 0),
+      funded: investments.reduce((a, i) => a + i.current_funded, 0),
+      accMap: new Map(accounts.map((a) => [a.id, a.name])),
+      recent: bankTx.slice(0, 10),
+    };
+  }, [data, accounts, bankTx, investments]);
+  if (!data || !s) return <Loading />;
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">Assets Management</h1>
-          <p className="text-gray-500 mt-1">Complete financial overview of the society</p>
+    <PageShell title="আর্থিক ওভারভিউ" subtitle="সমিতির টাকার বর্তমান অবস্থা — সব আসল ডেটা থেকে।">
+      <DataGate unavailable={data.dataUnavailable} errorMessage={data.errorMessage}>
+        <StatGrid>
+          <StatCard title="ব্যাংক ব্যালেন্স" value={fmtBDT(s.bankBalance)} sub={`${accounts.length}টি হিসাব`} />
+          <StatCard title="ক্যাশিয়ারের হাতে" value={fmtBDT(s.holding)} sub="আদায় − ব্যাংক জমা" />
+          <StatCard title="মোট আদায়" value={fmtBDT(s.collected)} />
+          <StatCard title="ঋণ বকেয়া" value={fmtBDT(s.outstanding)} sub={`${data.loans.length}টি ঋণ`} />
+          <StatCard title="বিনিয়োগে অর্থায়ন" value={fmtBDT(s.funded)} sub={`${investments.length}টি বিনিয়োগ`} />
+        </StatGrid>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <LinkCard to="/finance-reports/ledger" title="সাধারণ লেজার" hint="সব লেনদেন একসাথে" />
+          <LinkCard to="/finance-reports/reconciliation" title="হিসাব মিলানো" hint="ব্যাংক ব্যালেন্স যাচাই" />
+          <LinkCard to="/finance-reports/income-expense" title="আয়–ব্যয় প্রবাহ" hint="মাস অনুযায়ী" />
+          <LinkCard to="/finance-reports/profit-loss" title="মুনাফা–ক্ষতি সারসংক্ষেপ" hint="উদ্ভূত হিসাব" />
+          <LinkCard to="/finance-reports/capital-flow" title="পুঁজি প্রবাহ" hint="টাকা ঢোকা–বেরোনো" />
+          <LinkCard to="/finance-reports/wealth-summary" title="সম্পদ সারসংক্ষেপ" hint="মোট সম্পদের চিত্র" />
+          <LinkCard to="/finance-reports/profit-distribution" title="মুনাফা বণ্টন" hint="সদস্য অনুযায়ী ভাগের হিসাব" />
         </div>
-        <div className="flex gap-3">
-          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50">
-            <Download className="w-4 h-4" />
-            Export
-          </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700">
-            <RefreshCw className="w-4 h-4" />
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-        {stats.map((stat, index) => (
-          <StatCard key={index} {...stat} />
-        ))}
-      </div>
-
-      {/* Quick Actions */}
-      <div className="bg-white rounded-xl p-6">
-        <h3 className="text-lg font-semibold text-gray-800 mb-4">Quick Actions</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <button className="flex items-center gap-2 p-3 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100">
-            <TrendingUp size={18} />
-            Add Income
-          </button>
-          <button className="flex items-center gap-2 p-3 bg-red-50 text-red-700 rounded-lg hover:bg-red-100">
-            <TrendingDown size={18} />
-            Add Expense
-          </button>
-          <button className="flex items-center gap-2 p-3 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100">
-            <Eye size={18} />
-            View Reports
-          </button>
-          <button className="flex items-center gap-2 p-3 bg-purple-50 text-purple-700 rounded-lg hover:bg-purple-100">
-            <Wallet size={18} />
-            Wealth Summary
-          </button>
-        </div>
-      </div>
-
-      {/* Info Message */}
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-        <p className="text-blue-700 text-sm">
-          ℹ️ This module reads data from Contributions, Cashier, Treasury, and other modules.
-          No duplicate data storage - everything is calculated in real-time.
-        </p>
-      </div>
-    </div>
+        <h2 className="text-base font-semibold text-gray-800">সাম্প্রতিক ব্যাংক লেনদেন</h2>
+        <CardList emptyMessage="কোনো ব্যাংক লেনদেনের রেকর্ড নেই।"
+          rows={s.recent.map((t) => ({ key: t.id,
+            title: t.description ?? t.type,
+            sub: `${s.accMap.get(t.bank_account_id) ?? 'হিসাব'} · ${fmtDate(t.transaction_date)}`,
+            right: fmtBDT(t.amount), badge: t.type }))} />
+      </DataGate>
+    </PageShell>
   );
 };
-
-export default AssetsDashboard;
+export default FinanceOverview;

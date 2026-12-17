@@ -22,7 +22,7 @@ import DeleteInvestmentDialog from '../components/investment/DeleteInvestmentDia
 import { softDeleteInvestment } from '../services';
 import { toActor } from '../utils/actor';
 import { BDT } from '../utils/investmentUtils';
-import { exportInvestmentsToExcel } from '../utils/investmentExport';
+import { exportInvestmentsToExcel, exportInvestmentsToPdf } from '../utils/investmentExport';
 import { applyFilter, filterToParams, hasActiveFilter, parseFilter } from '../utils/investmentListFilters';
 import type { ListFilter } from '../utils/investmentListFilters';
 import { hasInvestmentPermission, investmentPermissions } from '../permissions';
@@ -83,6 +83,16 @@ export default function InvestmentListPage() {
     }
   };
 
+  const doPdfExport = async () => {
+    try {
+      await exportInvestmentsToPdf(filtered);
+      toast.success(`Exported ${filtered.length} investment${filtered.length === 1 ? '' : 's'} to PDF`);
+    } catch (e) {
+      console.error('[investments] pdf export failed', e);
+      toast.error('Export failed. Please try again.');
+    }
+  };
+
   const confirmDelete = async (reason: string) => {
     if (!toDelete) return;
     setDeleting(true);
@@ -125,7 +135,7 @@ export default function InvestmentListPage() {
         <p className="text-sm text-muted-foreground">
           {loading ? 'Loading…' : `${filtered.length} investment${filtered.length === 1 ? '' : 's'}`}
         </p>
-        <ExportButton count={loading || error ? 0 : filtered.length} onExcel={doExcelExport} />
+        <ExportButton count={loading || error ? 0 : filtered.length} onExcel={doExcelExport} onPdf={doPdfExport} />
       </div>
 
       <InvestmentTable

@@ -1,4 +1,4 @@
-// Export button with a small menu: Excel (works) and PDF (coming soon).
+// Export button with a small menu: Excel and PDF summary.
 import { useEffect, useRef, useState } from 'react';
 import { Download, ChevronDown, FileSpreadsheet, FileText } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
@@ -6,9 +6,10 @@ import { cn } from '../../../../lib/utils';
 interface Props {
   count: number; // how many investments would be exported
   onExcel: () => void;
+  onPdf: () => void;
 }
 
-export default function ExportButton({ count, onExcel }: Props) {
+export default function ExportButton({ count, onExcel, onPdf }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -55,9 +56,16 @@ export default function ExportButton({ count, onExcel }: Props) {
           >
             <FileSpreadsheet className="h-4 w-4 text-green-600" /> Export as Excel
           </button>
-          <button type="button" role="menuitem" disabled className="flex w-full cursor-not-allowed items-center gap-3 px-4 py-3 text-left text-sm opacity-60">
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onPdf();
+            }}
+            className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted"
+          >
             <FileText className="h-4 w-4 text-red-600" /> Export as PDF
-            <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Coming soon</span>
           </button>
         </div>
       )}

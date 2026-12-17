@@ -1,69 +1,92 @@
-import React from 'react';
-import { Plus, FolderOpen, Edit, Trash2, Search } from 'lucide-react';
+// সম্পদের খাত (derived, read-only) — আলাদা assets table নেই, তাই খাতগুলো
+// আসল রেকর্ডের ধরন অনুযায়ী: ব্যাংক / FDR / বিনিয়োগ / ব্যবসা / নগদ holding।
+// এখানে কোনো edit/delete নেই — খাত বদলাতে হলে মূল রেকর্ড বদলাতে হবে।
+import React, { useEffect, useState } from 'react';
+import { PageShell, Loading, CardList } from '../../../components/BasicPage';
+import { fetchBankAccounts, fetchInvestments, fetchBusinessProjects } from '../../../services/basicPagesService';
+import { fetchFdrs } from '../../../services/remainingService';
+import { fetchFinanceData, fmtBDT } from '../../../services/financeInsightsService';
 
-const categories = [
-  { name: 'Land', type: 'land', count: 2, icon: 'map-pin' },
-  { name: 'Building', type: 'building', count: 1, icon: 'building' },
-  { name: 'Vehicle', type: 'vehicle', count: 1, icon: 'car' },
-  { name: 'Equipment', type: 'equipment', count: 3, icon: 'tool' },
-];
+interface Category { key: string; title: string; sub: string; count: number; total: number; to: string }
 
-const getIcon = (type: string) => {
-  switch(type) {
-    case 'land': return <span className="text-xl">📍</span>;
-    case 'building': return <span className="text-xl">🏢</span>;
-    case 'vehicle': return <span className="text-xl">🚌</span>;
-    default: return <span className="text-xl">🔧</span>;
-  }
-};
+const AssetCategories: React.FC = () => {
+  const [cats, setCats] = useState<Category[] | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
 
-const AssetCategories = () => {
+  useEffect(() => {
+    Promise.all([fetchBankAccounts(), fetchFdrs(), fetchInvestments(), fetchBusinessProjects(), fetchFinanceData()])
+      .then(([banks, fdrs, invs, projects, fin]) => {
+        const f: string[] = [];
+        if (banks.dataUnavailable) f.push('ব্যাংক হিসাব');
+        if (fdrs.dataUnavailable) f.push('FDR');
+        if (invs.dataUnavailable) f.push('বিনিয়োগ');
+        if (projects.dataUnavailable) f.push('ব্যবসা প্রকল্প');
+        if (fin.dataUnavailable) f.push('চাঁদা/জমা');
+        setFailed(f);
+        const collected = fin.contributions.reduce((a, c) => a + c.amount, 0);
+        const deposited = fin.deposits.filter((d) => d.status !== 'rejected').reduce((a, d) => a + d.amount, 0);
+        setCats([
+          {
+            key: 'bank', title: 'ব্যাংক হিসাব', to: '/treasury/bank-accounts',
+            sub: 'সক্রিয় হিসাবগুলোর বর্তমান ব্যালেন্স',
+            count: banks.rows.filter((b) => b.is_active).length,
+            total: banks.rows.filter((b) => b.is_active).reduce((a, b) => a + b.current_balance, 0),
+          },
+          {
+            key: 'fdr', title: 'FDR', to: '/treasury/fdr',
+            sub: 'মেয়াদি আমানতের আসল টাকা',
+            count: fdrs.rows.length,
+            total: fdrs.rows.reduce((a, x) => a + Number(x.principal_amount ?? 0), 0),
+          },
+          {
+            key: 'investment', title: 'বিনিয়োগ', to: '/investments',
+            sub: 'বিনিয়োগে জমা হওয়া টাকা (current funded)',
+            count: invs.rows.length,
+            total: invs.rows.reduce((a, i) => a + i.current_funded, 0),
+          },
+          {
+            key: 'business', title: 'ব্যবসা প্রকল্প', to: '/business/list',
+            sub: 'প্রকল্পে খরচ হওয়া টাকা (spent)',
+            count: projects.rows.length,
+            total: projects.rows.reduce((a, p) => a + p.spent, 0),
+          },
+          {
+            key: 'cash', title: 'নগদ (ক্যাশিয়ারের হাতে)', to: '/cashier/monthly-closing',
+            sub: 'মোট আদায় − ব্যাংকে জমা',
+            count: 1,
+            total: collected - deposited,
+          },
+        ]);
+      });
+  }, []);
+
+  const grand = (cats ?? []).reduce((a, c) => a + c.total, 0);
+
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">Asset Categories</h1>
-          <p className="text-gray-500 mt-1">Manage physical asset categories and types</p>
-        </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl">
-          <Plus size={18} />
-          Add Category
-        </button>
-      </div>
-
-      <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-50 border-b">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Category</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Assets Count</th>
-              <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {categories.map((cat, i) => (
-              <tr key={i} className="hover:bg-gray-50">
-                <td className="px-6 py-4">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-100 rounded-lg">{getIcon(cat.type)}</div>
-                    <span className="font-medium">{cat.name}</span>
-                  </div>
-                </td>
-                <td className="px-6 py-4 text-gray-600 capitalize">{cat.type}</td>
-                <td className="px-6 py-4">
-                  <span className="px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full text-sm font-medium">{cat.count}</span>
-                </td>
-                <td className="px-6 py-4 text-center">
-                  <button className="text-blue-600 hover:text-blue-800 mr-2"><Edit size={16} /></button>
-                  <button className="text-red-600 hover:text-red-800"><Trash2 size={16} /></button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <PageShell title="সম্পদের খাত" subtitle="খাত অনুযায়ী সংখ্যা ও মোট মূল্য (শুধু দেখার জন্য)">
+      <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+        আলাদা সম্পদ (assets) table এখনো নেই — খাতগুলো ব্যাংক/FDR/বিনিয়োগ/ব্যবসা/নগদ রেকর্ড থেকে তৈরি, তাই এখানে খাত যোগ/বদল/মুছে ফেলা যায় না। কোনো খাতে চাপ দিলে মূল পেজ খুলবে।
+      </p>
+      {!cats ? <Loading /> : (
+        <>
+          {failed.length > 0 && (
+            <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              কিছু তথ্য পড়া যায়নি ({failed.join(', ')}) — হিসাব অসম্পূর্ণ হতে পারে।
+            </p>
+          )}
+          <p className="mt-4 text-sm text-gray-500">সব খাত মিলিয়ে মোট: <span className="font-bold text-gray-800">{fmtBDT(grand)}</span></p>
+          <div className="mt-3">
+            <CardList
+              rows={cats.map((c) => ({
+                key: c.key, title: c.title, sub: c.sub, to: c.to,
+                right: fmtBDT(c.total), rightSub: `${c.count}টি রেকর্ড`,
+              }))}
+              emptyMessage="কোনো খাতের তথ্য পাওয়া যায়নি"
+            />
+          </div>
+        </>
+      )}
+    </PageShell>
   );
 };
 

@@ -1,118 +1,73 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  Wallet, 
-  Building2, 
-  DollarSign,
-  RefreshCw,
-  Download,
-  Eye
-} from 'lucide-react';
+// সম্পদ সারসংক্ষেপ (derived view) — schema-তে আলাদা assets table নেই, তাই
+// bank_accounts + fdr_accounts + investments + investment_projects থেকে হিসাব।
+// নোট: এই পেজটি এখনো কোনো route-এ যুক্ত নয় (assets/routes.tsx-এ শুধু
+// register/categories/history আছে) — route যোগ করা আলাদা সিদ্ধান্ত।
+import React, { useEffect, useState } from 'react';
+import { PageShell, Loading, StatCard, StatGrid, LinkCard } from '../../../components/BasicPage';
+import { fetchBankAccounts, fetchInvestments, fetchBusinessProjects } from '../../../services/basicPagesService';
+import { fetchFdrs } from '../../../services/remainingService';
+import { fetchFinanceData, fmtBDT } from '../../../services/financeInsightsService';
 
-const StatCard = ({ title, value, icon: Icon, trend, color, bgColor }: any) => (
-  <motion.div
-    whileHover={{ y: -5 }}
-    className="bg-white rounded-xl shadow-sm p-5 border border-gray-100"
-  >
-    <div className="flex justify-between items-start">
-      <div>
-        <p className="text-gray-500 text-xs uppercase tracking-wide">{title}</p>
-        <p className="text-2xl font-bold text-gray-800 mt-1">{value}</p>
-        {trend && (
-          <p className={`text-xs mt-2 ${trend > 0 ? 'text-green-600' : 'text-red-600'}`}>
-            {trend > 0 ? '↑' : '↓'} {Math.abs(trend)}% from last month
-          </p>
-        )}
-      </div>
-      <div className={`p-2.5 rounded-xl ${bgColor}`}>
-        <Icon className={`w-5 h-5 ${color}`} />
-      </div>
-    </div>
-  </motion.div>
-);
+interface Totals { bank: number; fdr: number; invested: number; budget: number; spent: number; holding: number; failed: string[] }
 
-const AssetsDashboard = () => {
-  const [loading, setLoading] = useState(true);
-
-  const stats = [
-    { title: 'Total Assets', value: '৳ 12,50,000', icon: Wallet, trend: 12, color: 'text-emerald-600', bgColor: 'bg-emerald-50' },
-    { title: 'Cash in Hand', value: '৳ 1,25,000', icon: DollarSign, trend: 8, color: 'text-blue-600', bgColor: 'bg-blue-50' },
-    { title: 'Bank Balance', value: '৳ 5,50,000', icon: Building2, trend: 5, color: 'text-purple-600', bgColor: 'bg-purple-50' },
-    { title: 'Monthly Profit', value: '৳ 45,000', icon: TrendingUp, trend: 15, color: 'text-green-600', bgColor: 'bg-green-50' },
-  ];
+const AssetsDashboard: React.FC = () => {
+  const [t, setT] = useState<Totals | null>(null);
 
   useEffect(() => {
-    setTimeout(() => setLoading(false), 500);
+    Promise.all([fetchBankAccounts(), fetchFdrs(), fetchInvestments(), fetchBusinessProjects(), fetchFinanceData()])
+      .then(([banks, fdrs, invs, projects, fin]) => {
+        const failed: string[] = [];
+        if (banks.dataUnavailable) failed.push('ব্যাংক হিসাব');
+        if (fdrs.dataUnavailable) failed.push('FDR');
+        if (invs.dataUnavailable) failed.push('বিনিয়োগ');
+        if (projects.dataUnavailable) failed.push('ব্যবসা প্রকল্প');
+        if (fin.dataUnavailable) failed.push('চাঁদা/জমা');
+        const collected = fin.contributions.reduce((a, c) => a + c.amount, 0);
+        const deposited = fin.deposits.filter((d) => d.status !== 'rejected').reduce((a, d) => a + d.amount, 0);
+        setT({
+          bank: banks.rows.filter((b) => b.is_active).reduce((a, b) => a + b.current_balance, 0),
+          fdr: fdrs.rows.reduce((a, f) => a + Number(f.principal_amount ?? 0), 0),
+          invested: invs.rows.reduce((a, i) => a + i.current_funded, 0),
+          budget: projects.rows.reduce((a, p) => a + p.budget, 0),
+          spent: projects.rows.reduce((a, p) => a + p.spent, 0),
+          holding: collected - deposited,
+          failed,
+        });
+      });
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-600"></div>
-      </div>
-    );
-  }
+  const total = t ? t.bank + t.fdr + t.invested + t.spent + Math.max(t.holding, 0) : 0;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">Assets Management</h1>
-          <p className="text-gray-500 mt-1">Complete financial overview of the society</p>
-        </div>
-        <div className="flex gap-3">
-          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50">
-            <Download className="w-4 h-4" />
-            Export
-          </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700">
-            <RefreshCw className="w-4 h-4" />
-            Refresh
-          </button>
-        </div>
+    <PageShell title="সম্পদ সারসংক্ষেপ" subtitle="ব্যাংক, FDR, বিনিয়োগ ও ব্যবসা প্রকল্প থেকে তৈরি হিসাব">
+      <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+        সমিতির আলাদা সম্পদ (assets) table এখনো তৈরি হয়নি — এই পেজে ব্যাংক হিসাব, FDR, বিনিয়োগ ও ব্যবসা প্রকল্পের আসল রেকর্ড থেকে সম্পদের হিসাব দেখানো হচ্ছে। জমি/আসবাবের মতো স্থায়ী সম্পদ এখানে ধরা নেই।
+      </p>
+      {!t ? <Loading /> : (
+        <>
+          {t.failed.length > 0 && (
+            <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              কিছু তথ্য পড়া যায়নি ({t.failed.join(', ')}) — মোট হিসাব অসম্পূর্ণ হতে পারে।
+            </p>
+          )}
+          <div className="mt-4">
+            <StatGrid>
+              <StatCard title="মোট সম্পদ (আনুমানিক)" value={fmtBDT(total)} sub="নিচের সব খাতের যোগফল" />
+              <StatCard title="ব্যাংক ব্যালেন্স" value={fmtBDT(t.bank)} />
+              <StatCard title="FDR আসল" value={fmtBDT(t.fdr)} />
+              <StatCard title="বিনিয়োগে জমা" value={fmtBDT(t.invested)} />
+              <StatCard title="ব্যবসা প্রকল্পে খরচ" value={fmtBDT(t.spent)} sub={`বাজেট ${fmtBDT(t.budget)}`} />
+              <StatCard title="ক্যাশিয়ারের হাতে নগদ" value={fmtBDT(t.holding)} sub="মোট আদায় − ব্যাংকে জমা" />
+            </StatGrid>
+          </div>
+        </>
+      )}
+      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+        <LinkCard to="/assets/register" title="সম্পদ রেজিস্টার" hint="সব সম্পদের তালিকা" />
+        <LinkCard to="/assets/categories" title="খাত অনুযায়ী" hint="ব্যাংক / FDR / বিনিয়োগ / ব্যবসা" />
+        <LinkCard to="/assets/history" title="সম্পদ ইতিহাস" hint="লেনদেনের ধারাবাহিক তালিকা" />
       </div>
-
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-        {stats.map((stat, index) => (
-          <StatCard key={index} {...stat} />
-        ))}
-      </div>
-
-      {/* Quick Actions */}
-      <div className="bg-white rounded-xl p-6">
-        <h3 className="text-lg font-semibold text-gray-800 mb-4">Quick Actions</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <button className="flex items-center gap-2 p-3 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100">
-            <TrendingUp size={18} />
-            Add Income
-          </button>
-          <button className="flex items-center gap-2 p-3 bg-red-50 text-red-700 rounded-lg hover:bg-red-100">
-            <TrendingDown size={18} />
-            Add Expense
-          </button>
-          <button className="flex items-center gap-2 p-3 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100">
-            <Eye size={18} />
-            View Reports
-          </button>
-          <button className="flex items-center gap-2 p-3 bg-purple-50 text-purple-700 rounded-lg hover:bg-purple-100">
-            <Wallet size={18} />
-            Wealth Summary
-          </button>
-        </div>
-      </div>
-
-      {/* Info Message */}
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-        <p className="text-blue-700 text-sm">
-          ℹ️ This module reads data from Contributions, Cashier, Treasury, and other modules.
-          No duplicate data storage - everything is calculated in real-time.
-        </p>
-      </div>
-    </div>
+    </PageShell>
   );
 };
 

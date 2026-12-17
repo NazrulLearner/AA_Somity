@@ -50,3 +50,32 @@ export function exportInvestmentsToExcel(rows: InvestmentRow[]): void {
   const day = new Date().toLocaleDateString('en-CA'); // local date
   downloadXlsx(`Investments_${day}.xlsx`, buildInvestmentsWorkbook(rows));
 }
+
+/** Basic PDF summary (jspdf, lazy-loaded): one block per investment. */
+export async function exportInvestmentsToPdf(rows: InvestmentRow[]): Promise<void> {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF();
+  const day = new Date().toLocaleDateString('en-CA');
+  let y = 16;
+  doc.setFontSize(14);
+  doc.text(`AA Somity — Investments (${rows.length})`, 14, y);
+  y += 6;
+  doc.setFontSize(10);
+  doc.text(`Exported: ${day}`, 14, y);
+  y += 10;
+  for (const r of rows) {
+    if (y > 272) { doc.addPage(); y = 16; }
+    doc.setFontSize(11);
+    doc.text(`${r.reference_number ?? ''}  ${r.investment_name ?? ''}`, 14, y);
+    y += 5;
+    doc.setFontSize(10);
+    const lines = [
+      `Status: ${r.status ?? '-'}   Category: ${r.category ?? '-'}`,
+      `Committed (BDT): ${r.somity_committed_amount ?? 0}   Funded: ${r.somity_funded ?? 0}   Returned: ${r.actual_return_amount ?? 0}`,
+      `Start: ${r.start_date ?? '-'}   Maturity: ${r.maturity_date ?? '-'}`,
+    ];
+    for (const line of lines) { doc.text(line, 14, y); y += 5; }
+    y += 4;
+  }
+  doc.save(`Investments_${day}.pdf`);
+}

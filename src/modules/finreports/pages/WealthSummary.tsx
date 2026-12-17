@@ -1,230 +1,66 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import {
-  Wallet,
-  Building2,
-  Landmark,
-  Car,
-  Home,
-  TrendingUp,
-  TrendingDown,
-  Download,
-  RefreshCw,
-  PieChart,
-  Eye
-} from 'lucide-react';
+// সম্পদ সারসংক্ষেপ — ব্যাংক + হাতে থাকা + ঋণ বকেয়া + বিনিয়োগ + FDR (আসল ডেটা)।
+import React, { useEffect, useMemo, useState } from 'react';
+import { fetchFinanceData, fmtBDT, type FinanceData } from '../../../services/financeInsightsService';
+import { fetchBankAccounts, fetchInvestments, type BankAccountRow, type InvestmentRow } from '../../../services/basicPagesService';
+import { fetchFdrs, type FdrRow } from '../../../services/remainingService';
+import { PageShell, Loading, StatCard, StatGrid, CardList, DataGate } from '../../../components/BasicPage';
 
-interface WealthData {
-  category: string;
-  amount: number;
-  icon: React.ReactElement;
-  color: string;
-  bgColor: string;
-}
-
-const WealthSummary = () => {
-  const [loading, setLoading] = useState(true);
-  const [selectedPeriod, setSelectedPeriod] = useState('current');
-
-  const [wealthData, setWealthData] = useState({
-    totalAssets: 18500000,
-    totalLiabilities: 3500000,
-    netWorth: 15000000,
-    cashInHand: 125000,
-    bankBalance: 5500000,
-    investments: 4500000,
-    fixedAssets: 6500000,
-    loansGiven: 1850000,
-  });
-
-  const assetBreakdown: WealthData[] = [
-    { category: 'ক্যাশ ইন হ্যান্ড', amount: wealthData.cashInHand, icon: <Wallet size={18} />, color: 'text-emerald-600', bgColor: 'bg-emerald-50' },
-    { category: 'ব্যাংক ব্যালেন্স', amount: wealthData.bankBalance, icon: <Building2 size={18} />, color: 'text-blue-600', bgColor: 'bg-blue-50' },
-    { category: 'ইনভেস্টমেন্ট', amount: wealthData.investments, icon: <TrendingUp size={18} />, color: 'text-purple-600', bgColor: 'bg-purple-50' },
-    { category: 'স্থায়ী সম্পদ', amount: wealthData.fixedAssets, icon: <Home size={18} />, color: 'text-orange-600', bgColor: 'bg-orange-50' },
-    { category: 'লোন প্রদত্ত', amount: wealthData.loansGiven, icon: <Landmark size={18} />, color: 'text-cyan-600', bgColor: 'bg-cyan-50' },
-  ];
-
-  const [recentChanges, setRecentChanges] = useState([
-    { date: '2024-05-25', type: 'আয়', amount: 50000, source: 'মাসিক ফি', change: '+5%' },
-    { date: '2024-05-24', type: 'ব্যয়', amount: 25000, source: 'রক্ষণাবেক্ষণ', change: '-2%' },
-    { date: '2024-05-23', type: 'ইনভেস্টমেন্ট', amount: 100000, source: 'ব্যবসায়িক লভ্যাংশ', change: '+10%' },
-    { date: '2024-05-22', type: 'লোন প্রদান', amount: 50000, source: 'সদস্য লোন', change: '+8%' },
-  ]);
-
+const WealthSummary: React.FC = () => {
+  const [data, setData] = useState<FinanceData | null>(null);
+  const [accounts, setAccounts] = useState<BankAccountRow[]>([]);
+  const [investments, setInvestments] = useState<InvestmentRow[]>([]);
+  const [fdrs, setFdrs] = useState<FdrRow[]>([]);
   useEffect(() => {
-    setTimeout(() => setLoading(false), 500);
+    fetchFinanceData().then(setData);
+    fetchBankAccounts().then((r) => setAccounts(r.rows));
+    fetchInvestments().then((r) => setInvestments(r.rows));
+    fetchFdrs().then((r) => setFdrs(r.rows));
   }, []);
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('bn-BD').format(amount);
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-600"></div>
-      </div>
-    );
-  }
-
+  const s = useMemo(() => {
+    if (!data) return null;
+    const collected = data.contributions.reduce((a, c) => a + c.amount, 0);
+    const deposited = data.deposits.filter((d) => d.status !== 'rejected').reduce((a, d) => a + d.amount, 0);
+    const bank = accounts.reduce((a, x) => a + x.current_balance, 0);
+    const holding = collected - deposited;
+    const outstanding = data.loans.reduce((a, l) => a + l.outstanding_amount, 0);
+    const funded = investments.reduce((a, i) => a + i.current_funded, 0);
+    const fdrPrincipal = fdrs.reduce((a, f) => a + Number(f.principal_amount ?? 0), 0);
+    return { bank, holding, outstanding, funded, fdrPrincipal,
+      total: bank + holding + outstanding + funded + fdrPrincipal };
+  }, [data, accounts, investments, fdrs]);
+  if (!data || !s) return <Loading />;
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center flex-wrap gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">Wealth Summary</h1>
-          <p className="text-gray-500 mt-1">Complete financial position of the society</p>
-        </div>
-        <div className="flex gap-3">
-          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50">
-            <Download className="w-4 h-4" />
-            Export Report
-          </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700">
-            <RefreshCw className="w-4 h-4" />
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Main Wealth Card */}
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="bg-gradient-to-r from-emerald-600 to-teal-600 rounded-2xl p-6 text-white"
-      >
-        <div className="flex justify-between items-start">
-          <div>
-            <p className="text-emerald-100 text-sm">Net Worth</p>
-            <p className="text-4xl font-bold mt-1">৳ {formatCurrency(wealthData.netWorth)}</p>
-            <p className="text-emerald-100 text-sm mt-2">Total Assets - Total Liabilities</p>
-          </div>
-          <div className="bg-white/20 backdrop-blur-sm rounded-xl p-3">
-            <Wallet className="w-8 h-8" />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-white/20">
-          <div>
-            <p className="text-emerald-100 text-xs">Total Assets</p>
-            <p className="text-xl font-semibold">৳ {formatCurrency(wealthData.totalAssets)}</p>
-          </div>
-          <div>
-            <p className="text-emerald-100 text-xs">Total Liabilities</p>
-            <p className="text-xl font-semibold">৳ {formatCurrency(wealthData.totalLiabilities)}</p>
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Asset Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Assets List */}
-        <div className="bg-white rounded-xl shadow-sm p-6">
-          <h3 className="text-lg font-semibold text-gray-800 mb-4">Asset Breakdown</h3>
-          <div className="space-y-4">
-            {assetBreakdown.map((asset, index) => (
-              <motion.div
-                key={asset.category}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: index * 0.1 }}
-                className="flex items-center justify-between"
-              >
-                <div className="flex items-center gap-3">
-                  <div className={`p-2 rounded-lg ${asset.bgColor}`}>
-                    <div className={asset.color}>{asset.icon}</div>
-                  </div>
-                  <span className="text-gray-700">{asset.category}</span>
-                </div>
-                <span className="font-semibold text-gray-800">
-                  ৳ {formatCurrency(asset.amount)}
-                </span>
-              </motion.div>
-            ))}
-          </div>
-          <div className="mt-4 pt-4 border-t border-gray-100">
-            <div className="flex items-center justify-between font-semibold">
-              <span>Total Assets</span>
-              <span className="text-emerald-600">৳ {formatCurrency(wealthData.totalAssets)}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Recent Changes */}
-        <div className="bg-white rounded-xl shadow-sm p-6">
-          <h3 className="text-lg font-semibold text-gray-800 mb-4">Recent Changes</h3>
-          <div className="space-y-3">
-            {recentChanges.map((change, index) => (
-              <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="text-sm font-medium text-gray-800">{change.source}</p>
-                  <p className="text-xs text-gray-400">{change.date}</p>
-                </div>
-                <div className="text-right">
-                  <p className={`text-sm font-semibold ${change.type === 'আয়' ? 'text-green-600' : change.type === 'ব্যয়' ? 'text-red-600' : 'text-blue-600'}`}>
-                    {change.type === 'আয়' ? '+' : '-'} ৳ {formatCurrency(change.amount)}
-                  </p>
-                  <p className={`text-xs ${change.change.startsWith('+') ? 'text-green-500' : 'text-red-500'}`}>
-                    {change.change}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Wealth Indicators */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="bg-white rounded-xl shadow-sm p-5">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-green-100 rounded-xl">
-              <TrendingUp className="w-5 h-5 text-green-600" />
-            </div>
-            <div>
-              <p className="text-gray-500 text-sm">Wealth Growth</p>
-              <p className="text-xl font-bold text-green-600">+15.5%</p>
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 mt-3">Compared to last quarter</p>
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm p-5">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-100 rounded-xl">
-              <PieChart className="w-5 h-5 text-blue-600" />
-            </div>
-            <div>
-              <p className="text-gray-500 text-sm">Liquidity Ratio</p>
-              <p className="text-xl font-bold text-blue-600">32.5%</p>
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 mt-3">Cash & Bank / Total Assets</p>
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm p-5">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-purple-100 rounded-xl">
-              <Landmark className="w-5 h-5 text-purple-600" />
-            </div>
-            <div>
-              <p className="text-gray-500 text-sm">Debt to Asset</p>
-              <p className="text-xl font-bold text-purple-600">18.9%</p>
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 mt-3">Total Liabilities / Total Assets</p>
-        </div>
-      </div>
-
-      {/* Info Note */}
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-        <p className="text-blue-700 text-sm">
-          🏆 Wealth summary provides a complete picture of the society's financial health.
-          Regular monitoring helps in better financial planning and decision making.
+    <PageShell title="সম্পদ সারসংক্ষেপ" subtitle="সমিতির মোট সম্পদের চিত্র — সব আসল ডেটা থেকে।">
+      <DataGate unavailable={data.dataUnavailable} errorMessage={data.errorMessage}>
+        <StatGrid>
+          <StatCard title="মোট সম্পদ (আনুমানিক)" value={fmtBDT(s.total)} />
+          <StatCard title="ব্যাংক ব্যালেন্স" value={fmtBDT(s.bank)} sub={`${accounts.length}টি হিসাব`} />
+          <StatCard title="ক্যাশিয়ারের হাতে" value={fmtBDT(s.holding)} />
+          <StatCard title="ঋণ বকেয়া" value={fmtBDT(s.outstanding)} sub="সদস্যদের কাছে পাওনা" />
+          <StatCard title="বিনিয়োগে অর্থায়ন" value={fmtBDT(s.funded)} sub={`${investments.length}টি`} />
+          <StatCard title="FDR আসল" value={fmtBDT(s.fdrPrincipal)} sub={`${fdrs.length}টি`} />
+        </StatGrid>
+        <h2 className="text-base font-semibold text-gray-800">বিস্তারিত</h2>
+        <CardList emptyMessage="কোনো সম্পদের রেকর্ড নেই।"
+          rows={[
+            ...accounts.map((a) => ({ key: `a-${a.id}`, title: a.name,
+              sub: `${a.bank_name} · ${a.account_number}`, right: fmtBDT(a.current_balance), badge: 'ব্যাংক' })),
+            { key: 'holding', title: 'ক্যাশিয়ারের হাতে নগদ', sub: 'আদায় − ব্যাংক জমা',
+              right: fmtBDT(s.holding), badge: 'নগদ' },
+            { key: 'loans', title: 'সদস্যদের কাছে ঋণ পাওনা', sub: `${data.loans.length}টি ঋণ`,
+              right: fmtBDT(s.outstanding), badge: 'পাওনা' },
+            ...investments.map((i) => ({ key: `i-${i.id}`, title: i.name,
+              sub: `মোট ${fmtBDT(i.total_amount)} · অর্থায়ন হয়েছে`, right: fmtBDT(i.current_funded), badge: 'বিনিয়োগ' })),
+            ...fdrs.map((f) => ({ key: `f-${f.id}`, title: f.bank_name,
+              sub: `FDR · ${f.account_no ?? ''} · ${f.status ?? ''}`,
+              right: fmtBDT(Number(f.principal_amount ?? 0)), badge: 'FDR' })),
+          ]} />
+        <p className="text-xs text-gray-400">
+          দ্রষ্টব্য: সদস্যদের opening balance (আগের চক্রের রাখা টাকা) এই হিসাবের বাইরে —
+          তা প্রতিটি সদস্যের লেজারে (/members/ledger) দেখা যায়।
         </p>
-      </div>
-    </div>
+      </DataGate>
+    </PageShell>
   );
 };
-
 export default WealthSummary;

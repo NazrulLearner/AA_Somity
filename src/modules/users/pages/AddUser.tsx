@@ -1,90 +1,93 @@
 // src/modules/users/pages/AddUser.tsx
-//
-// FUTURE-PHASE PLACEHOLDER — Account creation has been consolidated into
-// CreateMemberAccount.tsx (linking login accounts to existing Member Profiles).
-// This page is intentionally non-functional until a future phase introduces
-// direct admin/staff account creation with privileged role assignment.
-//
-// When ready to re-enable this flow:
-//   1. Implement server-side account provisioning (Cloud Function or equivalent).
-//   2. Re-add the form fields for full name, email, phone, role, password.
-//   3. Enforce forbidden-role whitelist at service layer before writing docs.
-//   4. Replace this placeholder markup with the active form.
-//
-// TODO: CLIENT-SIDE IMPLEMENTATION — REMOVE AFTER CLOUD FUNCTION OR FUTURE-PHASE FORM IS DEPLOYED.
+// নিরাপত্তা সীমানা: সরাসরি অ্যাডমিন/স্টাফ অ্যাকাউন্ট তৈরি এখানে হয় না —
+// তার জন্য সার্ভার-পক্ষের (server-side) provisioning লাগবে, নাহলে বাইরের
+// কেউ public signup দিয়ে অ্যাকাউন্ট বানানোর ঝুঁকি থাকে। এই পেজে কোনো
+// অ্যাকাউন্ট-তৈরির ফর্ম নেই; বদলে নিরাপদ বর্তমান পথ ও হিসাব দেখানো হয়।
+import React, { useEffect, useMemo, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import {
+  PageShell, Loading, StatCard, StatGrid, LinkCard, DataGate,
+} from '../../../components/BasicPage';
+import { fetchAppUsers, type AppUserRow, type ListData } from '../../../services/basicPagesService';
+import { fetchFinanceData, type FinanceData } from '../../../services/financeInsightsService';
 
-import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, ArrowLeft, Clock } from 'lucide-react';
+const ROLE_LABELS: Record<string, string> = {
+  super_admin: 'সুপার অ্যাডমিন', admin: 'অ্যাডমিন', cashier: 'ক্যাশিয়ার',
+  collector: 'কালেক্টর', member: 'সদস্য',
+};
 
-export default function AddUser() {
-  const navigate = useNavigate();
+const AddUser: React.FC = () => {
+  const [users, setUsers] = useState<ListData<AppUserRow> | null>(null);
+  const [finance, setFinance] = useState<FinanceData | null>(null);
+
+  useEffect(() => {
+    fetchAppUsers().then(setUsers);
+    fetchFinanceData().then(setFinance);
+  }, []);
+
+  const roleCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const u of users?.rows ?? []) counts.set(u.role, (counts.get(u.role) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [users]);
+
+  // আনুমানিক হিসাব: সদস্য আইডি (member_number) দিয়ে মিলিয়ে দেখা —
+  // যে সদস্যের আইডি কোনো লগইন অ্যাকাউন্টে যুক্ত নেই, তার অ্যাকাউন্ট নেই ধরা হয়েছে।
+  const membersWithoutAccount = useMemo(() => {
+    if (!users || !finance || finance.dataUnavailable) return null;
+    const linked = new Set(users.rows.map((u) => u.member_number).filter(Boolean));
+    return finance.members.filter((m) => !m.member_number || !linked.has(m.member_number)).length;
+  }, [users, finance]);
+
+  if (!users || !finance) return <Loading />;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-
-      {/* Top bar */}
-      <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-3">
-        <button
-          onClick={() => navigate('/users')}
-          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-[hsl(160,84%,19%)] transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          ফিরে যান
-        </button>
-        <div className="h-5 w-px bg-slate-200" />
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-[hsl(160,84%,19%)] flex items-center justify-center">
-            <ShieldCheck className="w-4 h-4 text-white" />
-          </div>
-          <span className="text-sm font-semibold text-slate-700">Al-Amin Somity</span>
-        </div>
+    <PageShell title="ব্যবহারকারী যোগ" subtitle="নিরাপদ উপায়ে অ্যাকাউন্ট তৈরি করুন">
+      <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <ShieldCheck className="h-5 w-5 shrink-0" />
+        <p>
+          সরাসরি অ্যাডমিন/স্টাফ অ্যাকাউন্ট তৈরি এখনো চালু হয়নি — এর জন্য
+          সার্ভার-পক্ষের নিরাপদ ব্যবস্থা (server-side provisioning) তৈরি করতে হবে,
+          যাতে বাইরের কেউ নিজে অ্যাকাউন্ট বানাতে না পারে। ততদিন নিচের নিরাপদ
+          পথগুলো ব্যবহার করুন: সদস্যের অ্যাকাউন্ট তৈরি করে প্রয়োজনে ব্যবহারকারী
+          তালিকা থেকে ভূমিকা (role) বদলে দিন।
+        </p>
       </div>
-
-      {/* Main content — centered single column */}
-      <div className="flex-1 flex items-center justify-center py-8 px-4">
-        <div className="w-full max-w-md space-y-5">
-
-          {/* Page header */}
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              অ্যাডমিন/স্টাফ অ্যাকাউন্ট
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              এই কাজটি শীঘ্রই যুক্ত হবে
-            </p>
-          </div>
-
-          {/* Placeholder content */}
-          <div className="rounded-xl border border-slate-100 bg-white p-8 text-center space-y-4">
-            <div className="w-16 h-16 mx-auto rounded-full bg-slate-100 flex items-center justify-center">
-              <Clock className="w-8 h-8 text-slate-400" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-700">শীঘ্রই আসছে</p>
-              <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
-                অ্যাডমিন ও স্টাফ অ্যাকাউন্ট তৈরির ব্যবস্থা ভবিষ্যৎ ফেজে যুক্ত হবে।
-                এখন শুধুমাত্র সদস্য প্রোফাইলের সাথে যুক্ত লগইন অ্যাকাউন্ট তৈরি করা যায়।
-              </p>
-            </div>
-            <button
-              onClick={() => navigate('/users/create-member-account')}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-sm font-semibold bg-[hsl(160,84%,19%)] text-white hover:bg-[hsl(160,84%,16%)] transition-colors shadow-md shadow-green-900/20"
-            >
-              সদস্য অ্যাকাউন্ট তৈরি করুন
-            </button>
-          </div>
-
-          <div className="text-center">
-            <button
-              type="button"
-              onClick={() => navigate('/users')}
-              className="text-xs font-medium text-slate-400 hover:text-[hsl(160,84%,19%)] transition-colors underline-offset-4 hover:underline"
-            >
-              ← ব্যবহারকারী তালিকায় ফিরে যান
-            </button>
-          </div>
-        </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <LinkCard to="/users/create-member-account" title="সদস্যের অ্যাকাউন্ট তৈরি করুন"
+          hint="আগে সদস্য প্রোফাইল থাকতে হবে; অস্থায়ী পাসওয়ার্ড দেওয়া হয়" />
+        <LinkCard to="/users" title="ব্যবহারকারী তালিকা"
+          hint="ভূমিকা বদলানো ও অ্যাকাউন্টের অবস্থা দেখুন" />
       </div>
-    </div>
+      <DataGate unavailable={users.dataUnavailable} errorMessage={users.errorMessage}>
+        <StatGrid>
+          <StatCard title="মোট অ্যাকাউন্ট" value={String(users.rows.length)} />
+          <StatCard title="সক্রিয় অ্যাকাউন্ট" value={String(users.rows.filter((u) => u.is_active).length)} />
+          <StatCard
+            title="অ্যাকাউন্ট ছাড়া সদস্য (আনুমানিক)"
+            value={membersWithoutAccount === null ? '—' : String(membersWithoutAccount)}
+            sub="সদস্য আইডি মিলিয়ে হিসাব করা"
+          />
+          <StatCard title="মোট সদস্য" value={finance.dataUnavailable ? '—' : String(finance.members.length)} />
+        </StatGrid>
+        <div className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm md:p-6">
+          <h2 className="font-semibold text-gray-800">ভূমিকা অনুযায়ী অ্যাকাউন্ট</h2>
+          {roleCounts.length === 0 ? (
+            <p className="mt-2 text-sm text-gray-500">কোনো অ্যাকাউন্ট পাওয়া যায়নি।</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-gray-100 text-sm">
+              {roleCounts.map(([role, count]) => (
+                <li key={role} className="flex justify-between py-2">
+                  <span className="text-gray-700">{ROLE_LABELS[role] ?? role}</span>
+                  <b className="text-gray-800">{count}টি</b>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </DataGate>
+    </PageShell>
   );
-}
+};
+
+export default AddUser;

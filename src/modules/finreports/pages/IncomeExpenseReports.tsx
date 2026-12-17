@@ -1,52 +1,62 @@
-import React from 'react';
-import { TrendingUp, Plus, Calendar } from 'lucide-react';
+// আয়–ব্যয় প্রবাহ — মাস অনুযায়ী ঢোকা (আদায়+ফেরত) বনাম বেরোনো (বিতরণ)।
+// সৎ লেবেল: schema-তে expense table নেই; ঋণ বিতরণ ব্যয় নয়, অর্থ বেরোনো (outflow)।
+import React, { useEffect, useMemo, useState } from 'react';
+import { fetchFinanceData, BN_MONTHS, fmtBDT, type FinanceData } from '../../../services/financeInsightsService';
+import { fetchDisbursements, downloadCsv, type DisbursementRow } from '../../../services/basicPagesService';
+import { PageShell, Loading, StatCard, StatGrid, CardList, CsvButton, DataGate, inputCls } from '../../../components/BasicPage';
 
-const IncomePage = () => {
-  const incomes = [
-    { source: 'Monthly Fee', amount: 50000, date: '2024-05-01', status: 'Received' },
-    { source: 'Loan Interest', amount: 12500, date: '2024-05-05', status: 'Received' },
-    { source: 'Donation', amount: 25000, date: '2024-05-10', status: 'Received' },
-  ];
-
+const IncomeExpenseReports: React.FC = () => {
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [data, setData] = useState<FinanceData | null>(null);
+  const [disb, setDisb] = useState<DisbursementRow[]>([]);
+  useEffect(() => {
+    fetchFinanceData().then(setData);
+    fetchDisbursements().then((r) => setDisb(r.rows));
+  }, []);
+  const months = useMemo(() => {
+    if (!data) return [];
+    return BN_MONTHS.map((label, i) => {
+      const m = i + 1;
+      const inYearMonth = (iso: string) => { const d = new Date(iso); return d.getMonth() + 1 === m && d.getFullYear() === year; };
+      const collected = data.contributions.filter((c) => c.month === m && c.year === year)
+        .reduce((a, c) => a + c.amount, 0);
+      const repaid = data.repayments.filter((r) => inYearMonth(r.paid_at))
+        .reduce((a, r) => a + r.amount, 0);
+      const disbursed = disb.filter((d) => inYearMonth(d.disbursed_at))
+        .reduce((a, d) => a + d.amount, 0);
+      return { label, collected, repaid, income: collected + repaid, disbursed,
+        net: collected + repaid - disbursed };
+    });
+  }, [data, disb, year]);
+  if (!data) return <Loading />;
+  const totals = months.reduce((a, m) => ({
+    income: a.income + m.income, disbursed: a.disbursed + m.disbursed, net: a.net + m.net,
+  }), { income: 0, disbursed: 0, net: 0 });
+  const exportCsv = () => downloadCsv(`income-expense-${year}.csv`,
+    ['মাস', 'চাঁদা আদায়', 'ঋণ ফেরত', 'মোট ঢুকেছে', 'ঋণ বিতরণ (বেরিয়েছে)', 'নিট'],
+    months.map((m) => [m.label, m.collected, m.repaid, m.income, m.disbursed, m.net]));
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">Income</h1>
-          <p className="text-gray-500 mt-1">Track all income sources</p>
+    <PageShell title="আয়–ব্যয় প্রবাহ" subtitle={`${year} সাল — মাস অনুযায়ী টাকা ঢোকা ও বেরোনো।`}
+      actions={<div className="flex gap-2">
+        <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className={inputCls + ' w-24'} />
+        <CsvButton onClick={exportCsv} />
+      </div>}>
+      <DataGate unavailable={data.dataUnavailable} errorMessage={data.errorMessage}>
+        <div className="rounded-xl border border-gray-100 bg-white p-4 text-sm text-gray-600 shadow-sm">
+          দ্রষ্টব্য: ডাটাবেসে আলাদা খরচের (expense) table নেই। এখানে "ঢুকেছে" = চাঁদা আদায় + ঋণ ফেরত,
+          আর "বেরিয়েছে" = ঋণ বিতরণ (এটি ব্যয় নয়, সদস্যকে দেওয়া ঋণ যা ফেরত আসবে)।
         </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl">
-          <Plus size={18} />
-          Add Income
-        </button>
-      </div>
-
-      <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-50">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs text-gray-500">Source</th>
-              <th className="px-6 py-3 text-right text-xs text-gray-500">Amount</th>
-              <th className="px-6 py-3 text-left text-xs text-gray-500">Date</th>
-              <th className="px-6 py-3 text-center text-xs text-gray-500">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {incomes.map((inc, i) => (
-              <tr key={i} className="hover:bg-gray-50">
-                <td className="px-6 py-3 font-medium">{inc.source}</td>
-                <td className="px-6 py-3 text-right text-green-600 font-semibold">৳ {inc.amount}</td>
-                <td className="px-6 py-3 text-gray-500">{inc.date}</td>
-                <td className="px-6 py-3 text-center">
-                  <span className="px-2 py-1 bg-green-100 text-green-700 text-xs rounded-full">{inc.status}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+        <StatGrid>
+          <StatCard title="মোট ঢুকেছে" value={fmtBDT(totals.income)} />
+          <StatCard title="মোট বেরিয়েছে (বিতরণ)" value={fmtBDT(totals.disbursed)} />
+          <StatCard title="নিট প্রবাহ" value={fmtBDT(totals.net)} />
+        </StatGrid>
+        <CardList emptyMessage="এই বছরের কোনো ডেটা নেই।"
+          rows={months.map((m) => ({ key: m.label, title: m.label,
+            sub: `আদায় ${fmtBDT(m.collected)} · ফেরত ${fmtBDT(m.repaid)} · বিতরণ ${fmtBDT(m.disbursed)}`,
+            right: fmtBDT(m.net), rightSub: 'নিট' }))} />
+      </DataGate>
+    </PageShell>
   );
 };
-
-export default IncomePage;
+export default IncomeExpenseReports;

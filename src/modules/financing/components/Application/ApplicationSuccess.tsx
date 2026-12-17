@@ -12,9 +12,19 @@ const ApplicationSuccess: React.FC<ApplicationSuccessProps> = ({ applicationId, 
   const navigate = useNavigate();
 
   const handlePrint = () => window.print();
-  const handleDownload = () => {
-    // Generate PDF logic here
-    alert('PDF download feature coming soon');
+  const handleDownload = async () => {
+    // Basic PDF receipt (jspdf, lazy-loaded). English labels: jspdf's
+    // built-in fonts cannot render Bangla glyphs.
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF();
+    doc.setFontSize(16);
+    doc.text('AA Somity — Loan Application', 14, 20);
+    doc.setFontSize(12);
+    doc.text('Application submitted successfully. Please wait for approval.', 14, 32);
+    doc.text(`Application ID: ${applicationId}`, 14, 46);
+    doc.text(`Loan ID: ${loanId}`, 14, 56);
+    doc.text(`Date: ${new Date().toLocaleDateString('en-CA')}`, 14, 66);
+    doc.save(`loan-application-${applicationId}.pdf`);
   };
 
   return (
@@ -33,7 +43,7 @@ const ApplicationSuccess: React.FC<ApplicationSuccessProps> = ({ applicationId, 
       <div className="flex gap-3 justify-center">
         <button onClick={handlePrint} className="flex items-center gap-2 px-4 py-2 border rounded-lg hover:bg-gray-50"><Printer className="h-4 w-4" /> প্রিন্ট</button>
         <button onClick={handleDownload} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"><Download className="h-4 w-4" /> ডাউনলোড</button>
-        <button onClick={() => navigate('/loans/list')} className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">লোন লিস্টে যান</button>
+        <button onClick={() => navigate('/financing/list')} className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">লোন লিস্টে যান</button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 // src/modules/finance/pages/CashManagement.tsx
 
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
 import { cashService } from '../services/cash.service';
@@ -141,13 +142,14 @@ const CashManagement: React.FC = () => {
             <Landmark className="h-5 w-5" />
             ব্যাংকে জমা দিন
           </button>
-          <button
-            disabled
-            className="flex items-center justify-center gap-2 p-4 bg-gray-400 text-white rounded-xl cursor-not-allowed opacity-50"
+          {/* Daily closing ঐচ্ছিক; মাসিক ক্লোজিং বাধ্যতামূলক (owner decision) */}
+          <Link
+            to="/cashier/monthly-closing"
+            className="flex items-center justify-center gap-2 p-4 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all shadow-md"
           >
             <RefreshCw className="h-5 w-5" />
-            ডেইলি ক্লোজিং (শীঘ্রই আসছে)
-          </button>
+            মাসিক ক্লোজিং দেখুন
+          </Link>
         </div>
 
         {/* Deposit Modal */}
