@@ -15,13 +15,13 @@ const Dashboard = () => {
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-xl font-bold">Super Admin Dashboard</h1>
-          <p className="text-sm text-gray-500">Firestore data inspector দেখার জন্য নিচের বোতনে ক্লিক করুন।</p>
+          <p className="text-sm text-gray-500">Supabase data inspector দেখার জন্য নিচের বোতনে ক্লিক করুন।</p>
         </div>
         <button
-          onClick={() => navigate('/super-admin/firestore')}
+          onClick={() => navigate('/super-admin/supabase-inspector')}
           className="rounded bg-green-600 px-4 py-2 text-white hover:bg-green-700"
         >
-          Firestore Inspector
+          Supabase Inspector
         </button>
       </div>
 

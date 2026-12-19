@@ -1,7 +1,7 @@
 // src/modules/deposits/types/deposit.types.ts
 // Deposits module — টাইপ ডেফিনিশন
 // Master Plan §4.3, §9.1–§9.3: Contribution → Bank Deposit + Verification workflow
-// Supabase migration: removed Firebase Timestamp, using ISO string dates
+// Supabase: ISO string dates (no Timestamp type)
 
 export type DepositSource = 'cashier' | 'collector' | 'member_direct' | 'office';
 
@@ -31,7 +31,7 @@ export interface Deposit {
 
 /**
  * Service fetch রেসাল্ট — owner pattern:
- * Firebase থেকে data না পেলে `dataUnavailable: true` হয়,
+ * Supabase থেকে data না পেলে `dataUnavailable: true` হয়,
  * UI তখন "Data Unavailable" state দেখায় এবং mock/sample data দেখায় (স্পষ্টভাবে labeled)
  */
 export interface DepositFetchResult {

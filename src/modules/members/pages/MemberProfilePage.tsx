@@ -58,11 +58,11 @@ const MemberProfilePage: React.FC<Props> = ({ settings }) => {
       .catch(() => setSnapshot(null));
   }, [memberId, reloadKey]);
 
-  // Firestore থেকে real data (doc ID = memberId)
+  // Supabase থেকে real data (doc ID = memberId)
   useEffect(() => {
     async function load() {
       try {
-        // অনুমতি না থাকলে Firestore এ query-ই পাঠানো হবে না
+        // অনুমতি না থাকলে Supabase এ query-ই পাঠানো হবে না
         if (!canView()) { setIsLoading(false); return; }
         setIsLoading(true);
         setError(null);

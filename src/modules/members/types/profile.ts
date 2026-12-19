@@ -1,5 +1,5 @@
 // src/modules/members/types/profile.ts
-// Member profile page এর data shape (Firestore থেকে memberProfileService এখানতে map কর্বে)
+// Member profile page এর data shape (Supabase থেকে memberProfileService এখানতে map কর্বে)
 
 export interface ProfileKPI {
   dueAmount: number;            // বকেয়া মাসিক ফি পরিমাণ

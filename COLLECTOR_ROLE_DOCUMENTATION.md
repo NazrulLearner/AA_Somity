@@ -1,7 +1,7 @@
 # Collector Role System Documentation
 
 ## Overview
-The **Collector Role** system allows organization administrators to assign members as fee collectors. When a member is assigned as a collector, their role in Firebase is automatically updated to give them proper permissions and access to collector-specific features.
+The **Collector Role** system allows organization administrators to assign members as fee collectors. When a member is assigned as a collector, their role in Supabase is automatically updated to give them proper permissions and access to collector-specific features.
 
 ---
 
@@ -16,7 +16,7 @@ When an admin assigns a member as a collector:
 ```typescript
 // What happens:
 1. Member is added to `collectorSettings.collectors` array in somity_settings
-2. Member's Firebase `membership.role` field is updated to 'collector'
+2. Member's Supabase `membership.role` field is updated to 'collector'
 3. Member gets automatic access to collector features
 
 // Database Updates:
@@ -95,9 +95,9 @@ const handleAddCollector = async () => {
     }
   });
 
-  // 2. Update Firebase member role
+  // 2. Update Supabase member role
   const memberRef = collections.member(selectedMember.id);
-  await updateDoc(memberRef, {
+  await supabase update(memberRef, {
     'membership.role': 'collector',
     'metadata.updatedAt': new Date(),
   });
@@ -122,8 +122,8 @@ const handleAddCollector = async () => {
 // File: CollectorSettings.tsx - handleRemoveCollector()
 
 const handleRemoveCollector = async (collectorId: string) => {
-  // 1. Revert Firebase role to member
-  await updateDoc(memberRef, {
+  // 1. Revert Supabase role to member
+  await supabase update(memberRef, {
     'membership.role': 'member',  // ← Reverted
     'metadata.updatedAt': new Date(),
   });
@@ -169,7 +169,7 @@ const handleRemoveCollector = async (collectorId: string) => {
 ### Role-Based Access
 - **ProtectedRoute** checks if user has allowed role before rendering
 - Unauthorized access redirects to appropriate dashboard
-- Role validation happens on both client and server (Firestore rules)
+- Role validation happens on both client and server (Supabase RLS policies)
 
 ### Data Filtering
 In fee-related services, filters can check for collector role:
@@ -185,7 +185,7 @@ if (userData.role === 'collector') {
 ## 📁 Files Modified/Created
 
 ### Core Changes:
-1. **CollectorSettings.tsx** - Firebase role updates on assign/remove
+1. **CollectorSettings.tsx** - Supabase role updates on assign/remove
 2. **Sidebar.tsx** - Collector menu items + role display
 3. **App.tsx** - Collector routes
 4. **DashboardRedirect.tsx** - Collector dashboard redirect
@@ -206,7 +206,7 @@ if (userData.role === 'collector') {
 4. Select member from list
 5. Click confirm
 
-**Result:** Member's role in Firebase → `'collector'`
+**Result:** Member's role in Supabase → `'collector'`
 
 ### Step 2: Collector Login
 1. Member logs in with their account
@@ -334,4 +334,4 @@ For questions about the collector role system, refer to:
 - `CollectorSettings.tsx` - Role assignment logic
 - `Sidebar.tsx` - Menu configuration
 - `src/types/collector.ts` - Type definitions
-- Firebase Firestore rules - Server-side permission checks
+- Supabase Supabase RLS policies - Server-side permission checks

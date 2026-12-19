@@ -314,10 +314,10 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
     setMessage(null);
   };
 
-  /** Save — Firestore-এ real write (normal + sensitive + photo).
+  /** Save — Supabase-এ real write (normal + sensitive + photo).
    * • Membership / role / financial এটা touch করা হয় না (system-managed)
    * • nominee subdocument-এ address/dateOfBirth Member type-এ নেই → scoped cast,
-   *   share field ঠিক রাখা হয় যাতে Firestore replace-এ wipe না হয় */
+   *   share field ঠিক রাখা হয় যাতে Supabase replace-এ wipe না হয় */
   const handleSave = async () => {
     if (!draft.firstName.trim()) { setMessage({ ok: false, text: 'প্রথম নাম আবশ্যক।' }); return; }
     if (!draft.lastName.trim()) { setMessage({ ok: false, text: 'উপনাম (শেষ নাম) আবশ্যক।' }); return; }
@@ -376,7 +376,7 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
       }
       setEditing(false);
       setPhotoFile(null);
-      setMessage({ ok: true, text: '✅ সদস্যের তথ্য Firestore-এ আপডেট হয়েছে।' });
+      setMessage({ ok: true, text: '✅ সদস্যের তথ্য Supabase-এ আপডেট হয়েছে।' });
       onSaved?.();
     } catch (err: any) {
       console.error('Admin profile save failed:', err);
@@ -461,7 +461,7 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
       {editing && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-[12px] text-amber-800 shadow-sm">
           <span className="font-semibold">Edit mode</span> — নিচের amber-colored input-গুলোতে সদস্যের তথ্য পরিবর্তন করুন।
-          Save দিলে Firestore-এ আপডেট হবে। Membership, Financial ও Verification field system-managed, তাই এগুলো edit করা যাবে না।
+          Save দিলে Supabase-এ আপডেট হবে। Membership, Financial ও Verification field system-managed, তাই এগুলো edit করা যাবে না।
           Admin হিসেবে আপনি sensitive field (NID / Nominee / Photo) এও পরিবর্তন করতে পারবেন।
         </div>
       )}
@@ -626,7 +626,7 @@ const PersonalInfoSection: React.FC<Props> = ({ data, isOwnProfile, canEdit = fa
           {/* I. System Metadata — system-managed */}
           <SectionCard title="System Metadata" icon={<FileText size={15} />} accentColor="from-gray-600 to-slate-700">
             {editing && sysNote}
-            <FieldRow label="Firebase UID" value={fmtText(p.uid)} icon={<IdCard size={14} />} />
+            <FieldRow label="User ID" value={fmtText(p.uid)} icon={<IdCard size={14} />} />
             <FieldRow label="Created At" value={fmtDate(p.createdAt)} icon={<Calendar size={14} />} />
             <FieldRow label="Created By" value={fmtText(p.createdBy)} icon={<User size={14} />} />
             <FieldRow label="Last Updated" value={fmtDate(p.updatedAt)} icon={<Clock size={14} />} />

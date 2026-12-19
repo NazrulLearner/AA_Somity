@@ -3,7 +3,7 @@ import type { RouteObject } from "react-router-dom";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Users = lazy(() => import("./pages/Users"));
-const FirestoreInspector = lazy(() => import("./pages/FirestoreInspector"));
+const SupabaseInspector = lazy(() => import("./pages/SupabaseInspector"));
 const Logs = lazy(() => import("./pages/Logs"));
 const UsageTracking = lazy(() => import("./pages/UsageTracking"));
 const Settings = lazy(() => import("./pages/settings"));
@@ -15,7 +15,7 @@ export const superAdminRoutes: RouteObject[] = [
     children: [
       { index: true, element: <Dashboard /> },
       { path: "users", element: <Users /> },
-      { path: "firestore", element: <FirestoreInspector /> },        // changed
+      { path: "supabase-inspector", element: <SupabaseInspector /> },        // changed
       { path: "logs", element: <Logs /> },
       { path: "usage", element: <UsageTracking /> },                 // changed
       { path: "settings", element: <Settings /> },

@@ -1,7 +1,7 @@
 # Collector Role Implementation - Summary of Changes
 
 ## 📌 Overview
-Successfully implemented the **Collector Role** system that automatically updates member roles in Firebase when they are assigned as collectors through the Settings panel.
+Successfully implemented the **Collector Role** system that automatically updates member roles in Supabase when they are assigned as collectors through the Settings panel.
 
 ---
 
@@ -12,22 +12,21 @@ Successfully implemented the **Collector Role** system that automatically update
 
 #### Added Imports:
 ```typescript
-import { collections } from '../../../services/firebase/firebaseCollections';
-import { updateDoc } from 'firebase/firestore';
+import { supabase } from '../../../services/supabase/client';
 ```
 
 #### Modified `handleAddCollector()`:
 - Now async function with try-catch error handling
-- Updates Firebase member document with `membership.role = 'collector'`
+- Updates Supabase member document with `membership.role = 'collector'`
 - Updates metadata timestamp
 - Shows success/error toast messages
 
 ```typescript
 const handleAddCollector = async () => {
   try {
-    // Update Firebase
+    // Update Supabase
     const memberRef = collections.member(selectedMember.id);
-    await updateDoc(memberRef, {
+    await supabase update(memberRef, {
       'membership.role': 'collector',
       'metadata.updatedAt': new Date(),
     });
@@ -49,7 +48,7 @@ const handleAddCollector = async () => {
 const handleRemoveCollector = async (collectorId: string) => {
   try {
     // Revert role
-    await updateDoc(memberRef, {
+    await supabase update(memberRef, {
       'membership.role': 'member',
       'metadata.updatedAt': new Date(),
     });
@@ -191,7 +190,7 @@ Select member from modal
 Click confirm
     ↓
 handleAddCollector() executes:
-  1. Update Firebase: members/{memberId}.membership.role = 'collector'
+  1. Update Supabase: members/{memberId}.membership.role = 'collector'
   2. Update Settings: somity_settings.collection.collectorSettings.collectors[]
   3. Show success toast
     ↓
@@ -208,7 +207,7 @@ Collector sees "Collections" menu in sidebar
 Admin clicks delete button
     ↓
 handleRemoveCollector() executes:
-  1. Update Firebase: members/{memberId}.membership.role = 'member'
+  1. Update Supabase: members/{memberId}.membership.role = 'member'
   2. Remove from Settings: somity_settings.collection.collectorSettings.collectors[]
   3. Show success toast
     ↓
@@ -277,8 +276,8 @@ Collector access removed
    - ProtectedRoute validates user role before rendering
    - Unauthorized access redirects to appropriate dashboard
 
-2. **Firebase Security**
-   - Member role in Firestore is authoritative
+2. **Supabase Security**
+   - Member role in Supabase Postgres is authoritative
    - Collector features require 'collector' role
 
 3. **Error Handling**
@@ -291,7 +290,7 @@ Collector access removed
 ## 🧪 Testing Checklist
 
 - [ ] Admin can assign a member as collector
-- [ ] Member's Firebase role updates to 'collector'
+- [ ] Member's Supabase role updates to 'collector'
 - [ ] Collector appears in settings list
 - [ ] Collector can login and sees dashboard
 - [ ] Collector sidebar shows "Collections" menu
@@ -340,7 +339,7 @@ Created comprehensive documentation file:
 ## ✨ Summary
 
 The **Collector Role** system is now fully integrated:
-- ✅ Firebase role updates automatically when collectors are assigned
+- ✅ Supabase role updates automatically when collectors are assigned
 - ✅ Role reverts when collectors are removed
 - ✅ Sidebar shows collector-specific menu
 - ✅ Collector dashboard accessible

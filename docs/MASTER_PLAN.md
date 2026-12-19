@@ -1,5 +1,7 @@
 # AL AMIN SOMITY --- MASTER PROJECT PLAN
 
+> **Historical note (2026-12-19):** This document was written during the earlier Firebase era of the project. The current AA_Somity system runs on **Supabase** (Auth, Postgres, Row Level Security) — Firebase/Firestore mentions below describe the old system at the time of writing, not the current one.
+
 **Version:** 2.0 --- Consolidated and Reorganized\
 **Date:** November 2026\
 **Project:** Al Amin Somity Management System\

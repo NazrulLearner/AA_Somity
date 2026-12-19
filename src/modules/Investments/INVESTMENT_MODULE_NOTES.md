@@ -5,8 +5,8 @@
 2. **Missing types.** Services imported `InvestmentCreateInput`, `FundingCreateInput`, … which were never defined → TypeScript errors.
 3. **Hook called methods that don't exist** (`investmentService.getInvestments()`, `getParticipants()`…).
 4. **Funding / Return / Document / Approval tabs saved nothing.** They only did `console.log` and showed a green "Funding recorded" toast. Money was never stored.
-5. **`where()` + `orderBy()` queries** need composite indexes; without them Firestore throws and the screen stays empty.
-6. **Optional form fields = `undefined`**, which Firestore rejects.
+5. **`where()` + `orderBy()` queries** need composite indexes; without them Supabase throws and the screen stays empty.
+6. **Optional form fields = `undefined`**, which Supabase rejects.
 7. **CSS classes `.inp`, `.label-eyebrow`, `.scrollbar-thin`** were used everywhere but defined nowhere in the module → unstyled forms.
 8. Dependencies on unverified files: `@/lib/utils`, `SomitySettingsProvider`.
 
@@ -20,10 +20,10 @@
 1. Replace `src/modules/Investments` with this folder (keep your own `_legacy` copy if you want).
 2. Add the exclude above.
 3. Confirm `routes.tsx` is still spread into your app router and `menu.ts` into your sidebar.
-4. Deploy Firestore rules (see `firestore.rules.template`) — **before real data**.
+4. Verify Supabase Row Level Security policies (see `supabase/` SQL files) — **before real data**.
 
 ## Verified here
-Strict TypeScript check passes (against stubs for react/firebase/router, since your node_modules aren't in the zip) and the money logic was run against an in-memory Firestore mock (status guards, funding/return atomic updates, rounding, undefined-stripping, no-actor block). **Not tested against your real Firebase / UI in a browser.**
+Strict TypeScript check passes (against stubs for react/router, since your node_modules aren't in the zip) and the money logic was run against an in-memory Supabase mock (status guards, funding/return atomic updates, rounding, undefined-stripping, no-actor block). **Not tested against the real Supabase project / UI in a browser.**
 
 ## NOT built (kept minimal on purpose)
 Edit-investment page, reports/dashboard charts, file upload to Storage (documents store metadata only), reversal of a wrong funding/return, profit distribution to members, link to Treasury/Cashier/Bank.

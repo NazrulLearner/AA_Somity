@@ -35,7 +35,7 @@ const SECTIONS = [
     title: 'তথ্য সুরক্ষা',
     content: `আমরা আপনার তথ্য সুরক্ষিত রাখতে নিম্নলিখিত পদক্ষেপ গ্রহণ করেছি:
 • সকল ডেটা encrypted connection (HTTPS) এর মাধ্যমে transfer হয়
-• Firestore database secure rules দ্বারা সুরক্ষিত
+• Supabase database secure rules দ্বারা সুরক্ষিত
 • authentication required for any data access
 • regular security audit করা হয়
 • কর্মচারীদের মধ্যে তথ্য গোপনীয়তা নিয়ে প্রশিক্ষণ দেওয়া হয়

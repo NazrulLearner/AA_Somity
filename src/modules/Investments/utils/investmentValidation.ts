@@ -1,7 +1,7 @@
 // ==========================================
 // Investment validation — ONE place for the rules.
 // Used by the Create page (to show messages) and by investmentOps (final safety net),
-// so the two can never disagree. Pure functions: no Firebase, easy to test.
+// so the two can never disagree. Pure functions: no backend, easy to test.
 // ==========================================
 
 export type FieldErrors = Record<string, string>;

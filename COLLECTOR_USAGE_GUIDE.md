@@ -8,7 +8,7 @@
 
 যখন আপনি Settings এ কোনো Member কে Collector assign করবেন, তখন:
 
-1. **Firebase এ Member এর role আপডেট হবে:**
+1. **Supabase এ Member এর role আপডেট হবে:**
    - `members/{memberId}/membership.role` = `'collector'`
    - এই role field টি সব জায়গায় এর permission check করার জন্য ব্যবহার হয়
 
@@ -64,7 +64,7 @@ Member select করুন
   ↓
 Confirm করুন
   ↓
-Firebase update হয় (role = 'collector')
+Supabase update হয় (role = 'collector')
 ```
 
 #### **Step 2: Collector Login করে**
@@ -94,7 +94,7 @@ Settings → Collector Settings
   ↓
 Collector এর পাশে Delete button click
   ↓
-Firebase role revert: 'collector' → 'member'
+Supabase role revert: 'collector' → 'member'
   ↓
 Settings থেকে remove হয়
   ↓
@@ -107,7 +107,7 @@ Member এর collector access চলে যায়
 
 ### Data Structure
 
-**Member Document (Firebase):**
+**Member Document (Supabase):**
 ```json
 {
   "id": "mem_001",
@@ -125,7 +125,7 @@ Member এর collector access চলে যায়
 }
 ```
 
-**Settings Document (Firebase):**
+**Settings Document (Supabase):**
 ```json
 {
   "collection": {
@@ -216,7 +216,7 @@ const filteredMenu = menu.filter(item => {
    ↓
 5. রহিম এখন collector হয়ে গেছে
    ↓
-6. রহিম এর role: 'collector' (Firebase এ)
+6. রহিম এর role: 'collector' (Supabase এ)
    ↓
 7. রহিম কে remove করতে চাই? Delete button click করি
    ↓
@@ -323,7 +323,7 @@ baseMenu.push({
 
 | File | Purpose |
 |------|---------|
-| `CollectorSettings.tsx` | Firebase role update logic |
+| `CollectorSettings.tsx` | Supabase role update logic |
 | `Sidebar.tsx` | Collector menu definition |
 | `App.tsx` | Collector routes |
 | `DashboardRedirect.tsx` | Collector dashboard redirect |
@@ -337,7 +337,7 @@ baseMenu.push({
 
 আপনি test করতে পারেন:
 
-- [ ] Settings এ collector assign করলে Firebase update হয়
+- [ ] Settings এ collector assign করলে Supabase update হয়
 - [ ] Collector এর role 'collector' হয়
 - [ ] Collector login করলে dashboard redirect হয়
 - [ ] Sidebar এ Collections menu দেখা যায়
@@ -352,8 +352,8 @@ baseMenu.push({
 
 এই implementation দেখায় কিভাবে:
 
-1. **Firebase থেকে data fetch করা** (memberService)
-2. **Firebase এ data update করা** (updateDoc)
+1. **Supabase থেকে data fetch করা** (memberService)
+2. **Supabase এ data update করা** (supabase update)
 3. **Role-based access control** করা (ProtectedRoute)
 4. **Dynamic menu generation** করা (Sidebar)
 5. **Proper error handling** করা (try-catch)

@@ -14,7 +14,7 @@ export const SELF_TABS: { id: SelfTabId; label: string }[] = [
 
 /**
  * Field policy — who can edit which field:
- *  edit → member themselves (Firestore rules also allow only these fields)
+ *  edit → member themselves (Supabase rules also allow only these fields)
  *  lock → admin only
  *  request → member submits request, admin approves to change
  */

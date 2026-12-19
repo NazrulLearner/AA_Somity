@@ -154,7 +154,7 @@ const Settings: React.FC = () => {
     if (!file) return;
     setUploadingLogo(true);
     try {
-      // Note: Firebase Storage removed per constraints.
+      // Note: file storage is not used here per constraints.
       // For Supabase, we'd use Supabase Storage. For now, we'll use a placeholder.
       // In a real implementation, you'd upload to Supabase Storage bucket.
       const mockUrl = `https://via.placeholder.com/200x60?text=Logo+${Date.now()}`;

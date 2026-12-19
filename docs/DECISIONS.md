@@ -1,5 +1,7 @@
 # Decisions Log — Al Amin Somity Project
 
+> **Historical note (2026-12-19):** This document was written during the earlier Firebase era of the project. The current AA_Somity system runs on **Supabase** (Auth, Postgres, Row Level Security) — Firebase/Firestore mentions below describe the old system at the time of writing, not the current one.
+
 **Last Updated:** 2025-11-20  
 **Governed by:** `docs/MASTER_PLAN.md` v1.1 (20 sections, populated Nov 2026)  
 **Classification Scheme:** CONFIRMED BY OWNER | TECHNICAL INVESTIGATION REQUIRED | OWNER DECISION REQUIRED

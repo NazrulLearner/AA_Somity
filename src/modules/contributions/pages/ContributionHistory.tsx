@@ -38,7 +38,7 @@ const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     setLoading(true);
     
     try {
-      // Update transaction in Firebase
+      // Update transaction in Supabase
       await feesService.updateTransaction(transaction.id, {
         remarks,
         referenceNo

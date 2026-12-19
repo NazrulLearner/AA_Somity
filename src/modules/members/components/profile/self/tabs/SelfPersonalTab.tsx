@@ -1,6 +1,6 @@
 // src/modules/members/components/profile/self/tabs/SelfPersonalTab.tsx
 // নিজের প্রোফাইল — Personal Info ট্যাব: admin view-এর PersonalInfoSection-এর same card design,
-// member-এর তথ্য দেখানোর + edit mode-এ amber-tinted input দিয়ে তথ্য পরিবর্তন (Firebase এ save)
+// member-এর তথ্য দেখানোর + edit mode-এ amber-tinted input দিয়ে তথ্য পরিবর্তন (Supabase-এ save)
 // • Verification ও System Metadata card এখানে দেখানো হয় না
 // • Membership/Financial fields system-managed — এগুলো শুধু দেখানো হয়, edit হয় না
 import React, { useEffect, useState } from 'react';
@@ -287,7 +287,7 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
     setMessage(null);
   };
 
-  /** Save — Firestore-এ real write.
+  /** Save — Supabase-এ real write.
    * • DOB future date block
    * • email format check (খালি হলে skip)
    * • NID / nominee / photo এখানে write হয় না — sensitive, admin edit-ই করে */
@@ -344,7 +344,7 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
       };
       await memberService.updateMember(data.memberId, updateData);
       setEditing(false);
-      setMessage({ ok: true, text: '✅ আপনার তথ্য Firestore-এ আপডেট হয়েছে।' });
+      setMessage({ ok: true, text: '✅ আপনার তথ্য Supabase-এ আপডেট হয়েছে।' });
       onSaved?.();
     } catch (err: any) {
       console.error('Self profile save failed:', err);
@@ -426,7 +426,7 @@ const SelfPersonalTab: React.FC<Props> = ({ data, onSaved }) => {
       {editing && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-[12px] text-amber-800 shadow-sm">
           <span className="font-semibold">Edit mode</span> — নিচের amber-colored input-গুলোতে আপনার তথ্য পরিবর্তন করুন।
-          Save দিলে Firestore-এ আপডেট হবে। Membership ও Financial field system-managed, তাই এগুলো edit করা যাবে না।
+          Save দিলে Supabase-এ আপডেট হবে। Membership ও Financial field system-managed, তাই এগুলো edit করা যাবে না।
           NID, Gender, Blood Group, Nominee ও Photo field-গুলো sensitive — শুধু Admin edit করতে পারে, এখানে শুধু দেখা যাচ্ছে।
         </div>
       )}

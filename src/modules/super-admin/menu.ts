@@ -20,9 +20,9 @@ export const superAdminMenu = [
         roles: ["super_admin"],
       },
       {
-        key: "sa_firestore",
-        label: "Firestore Inspector",
-        path: "/super-admin/firestore",
+        key: "sa_supabase",
+        label: "Supabase Inspector",
+        path: "/super-admin/supabase-inspector",
         icon: "database",
         roles: ["super_admin"],
       },

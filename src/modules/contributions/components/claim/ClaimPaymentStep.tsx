@@ -110,7 +110,7 @@ const ClaimPaymentStep: React.FC<Props> = ({ values: v, errors, total, onChange 
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f && f.size <= 5 * 1024 * 1024) onChange({ proofName: f.name });
-            // TODO: Firebase Storage এ upload করে proofUrl সেভ করুন (members/utils/imageCompression.ts দিয়ে compress করা যাবে)
+            // TODO: Supabase Storage এ upload করে proofUrl সেভ করুন (members/utils/imageCompression.ts দিয়ে compress করা যাবে)
           }} />
         <button type="button" onClick={() => fileRef.current?.click()}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-900 hover:bg-gray-50">

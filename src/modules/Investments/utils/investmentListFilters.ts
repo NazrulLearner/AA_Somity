@@ -1,5 +1,5 @@
 // ==========================================
-// List filtering / URL handling — pure functions (no Firebase, easy to test).
+// List filtering / URL handling — pure functions (no backend, easy to test).
 // The list holds at most ~50 investments, so everything runs in memory.
 // Filters: search (name or Investment ID) + status. Order is always newest first.
 // ==========================================

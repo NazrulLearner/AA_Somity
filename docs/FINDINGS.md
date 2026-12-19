@@ -1,5 +1,7 @@
 # Phase 0 Audit Findings — Al Amin Somity Project
 
+> **Historical note (2026-12-19):** This document was written during the earlier Firebase era of the project. The current AA_Somity system runs on **Supabase** (Auth, Postgres, Row Level Security) — Firebase/Firestore mentions below describe the old system at the time of writing, not the current one.
+
 **Date:** 2025-11-20  
 **Branch:** `cleanup` (from `main` @ 94604b3)  
 **Build Status:** ✅ Passed (no TypeScript errors)  

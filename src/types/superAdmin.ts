@@ -7,7 +7,7 @@ export interface SuperAdminDashboard {
   totalCollections: number;
   totalLoans: number;
   activeLoans: number;
-  firebaseUsage: {
+  supabaseUsage: {
     reads: number;
     writes: number;
     deletes: number;
@@ -15,7 +15,7 @@ export interface SuperAdminDashboard {
   };
 }
 
-export interface FirebaseUsageLog {
+export interface SupabaseUsageLog {
   id: string;
   operation: 'read' | 'write' | 'delete';
   collection: string;

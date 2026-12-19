@@ -1,5 +1,5 @@
 // src/modules/deposits/components/DataUnavailableBanner.tsx
-// "Data Unavailable" state — Firebase থেকে real data না পাওয়া গেলে
+// "Data Unavailable" state — Supabase থেকে real data না পাওয়া গেলে
 // এই banner + নিচের sample/mock data স্পষ্টভাবে labeled দেখায়
 
 import React from 'react';
@@ -20,7 +20,7 @@ const DataUnavailableBanner: React.FC<Props> = ({ message }) => (
       </h3>
       <p className="text-xs text-amber-700 mt-1">
         {message ||
-          'Firebase-এ রিয়েল ডেটা নেই অথবা ফিচার এখনো চালু হয়নি।'}{' '}
+          'Supabase-এ রিয়েল ডেটা নেই অথবা ফিচার এখনো চালু হয়নি।'}{' '}
         নিচে দেখানো ডেটাগুলো শুধুমাত্র <b>নমুনা (Sample Data)</b> — আসল ডেটা যোগ
         হলে এই বার্নারটি স্বয়ংক্রিয়ভাবে লুকিয়ে যাবে।
       </p>

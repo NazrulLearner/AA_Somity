@@ -1,5 +1,5 @@
 // src/modules/deposits/pages/index.tsx
-// Deposits Overview — Firebase fetch; না পেলে "Data Unavailable" banner + sample data
+// Deposits Overview — Supabase fetch; না পেলে "Data Unavailable" banner + sample data
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';

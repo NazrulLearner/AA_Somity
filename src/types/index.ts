@@ -99,4 +99,4 @@ export type { CollectorAssignment, CollectorConfig } from './collector';
 // ============================================
 // SUPER ADMIN TYPES
 // ============================================
-export type { SuperAdminDashboard, FirebaseUsageLog } from './superAdmin';
+export type { SuperAdminDashboard, SupabaseUsageLog } from './superAdmin';

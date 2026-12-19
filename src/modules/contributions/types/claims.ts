@@ -25,7 +25,7 @@ export interface FeeClaim {
   bankName?: string;
   collectorName?: string;
   paymentDate: string; // YYYY-MM-DD
-  proofUrl?: string; // Firebase Storage URL (later)
+  proofUrl?: string; // Supabase Storage URL (later)
   proofName?: string;
   note?: string;
   status: ClaimStatus;
