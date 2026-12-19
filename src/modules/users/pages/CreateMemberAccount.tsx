@@ -1,10 +1,14 @@
 // src/modules/users/pages/CreateMemberAccount.tsx
-// Admin assigns a password and creates a member's login account.
-// No email is sent (Supabase free-tier email quota / 429 avoided);
-// the admin hands the password to the member, who changes it after login.
+// Admin assigns a password and creates a member's login account via
+// the create-member-account Edge Function (server-side service_role;
+// the browser never signs up users, so public signup can stay OFF).
+// No email is sent; the admin hands the password to the member, who
+// changes it after login.
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase, signUpMemberAccount } from '../../../services/supabase/client';
+import {
+  supabase, createMemberAccountViaEdgeFunction, CreateMemberAccountError,
+} from '../../../services/supabase/client';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import {
   ASSIGNABLE_ROLES, ROLE_LABELS_BN, isAssignableRole, roleLabelBn,
@@ -113,8 +117,8 @@ export default function CreateMemberAccount() {
       setState('error');
       return;
     }
-    if (password.trim().length < 6) {
-      setErrorMessage('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+    if (password.trim().length < 8) {
+      setErrorMessage('পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।');
       setState('error');
       return;
     }
@@ -123,111 +127,27 @@ export default function CreateMemberAccount() {
     setErrorMessage('');
 
     try {
-      // Security: verify caller's role fresh from DB (UI state is not
-      // trusted). RLS is the real enforcement; this gives a clean error.
-      const { data: me } = await supabase.auth.getUser();
-      const { data: myRow } = me?.user
-        ? await supabase.from('users').select('role, is_active').eq('id', me.user.id).maybeSingle()
-        : { data: null };
-      if (!myRow?.is_active || !['admin', 'super_admin'].includes(myRow.role)) {
-        setErrorMessage('শুধু অ্যাডমিন/সুপার অ্যাডমিন অ্যাকাউন্ট তৈরি করতে পারবেন।');
-        setState('error');
-        return;
-      }
-      if (role === 'super_admin' && myRow.role !== 'super_admin') {
-        setErrorMessage('সুপার অ্যাডমিন ভূমিকা শুধু সুপার অ্যাডমিনই দিতে পারবেন।');
-        setState('error');
-        return;
-      }
-      // Duplicate guards (list already excludes members with accounts).
-      const { data: existingUser } = await supabase
-        .from('users').select('id').eq('email', email).maybeSingle();
-      if (existingUser) {
-        setErrorMessage('এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে। অন্য ইমেল দিন।');
-        setState('error');
-        return;
-      }
-      const { data: memberRow } = await supabase
-        .from('members').select('id, user_id, email').eq('id', selectedMember.id).single();
-      if (!memberRow) throw new Error('member-not-found');
-      if (memberRow.user_id) {
-        setErrorMessage('এই সদস্যের আগেই লগইন অ্যাকাউন্ট আছে।');
-        setState('error');
-        loadMembersWithoutAccount();
-        return;
-      }
-
-      // Create auth account without touching the admin session.
-      const { user: authUser, hasSession } = await signUpMemberAccount(
-        email, password.trim(), selectedMember.fullName,
-      );
-      // Supabase obfuscates duplicate signups: user with no identities.
-      if (!authUser || (authUser.identities && authUser.identities.length === 0)) {
-        setErrorMessage('এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে।');
-        setState('error');
-        return;
-      }
-      const uid = authUser.id;
-
-      // public.users row: handle_new_user() trigger already inserted it,
-      // so upsert-ignore instead of insert (insert gave a 409 in console).
-      const { error: userError } = await supabase
-        .from('users')
-        .upsert({ id: uid, email, role: 'member' }, { onConflict: 'id', ignoreDuplicates: true });
-      if (userError) throw userError;
-
-      // Assign chosen role. Trigger created the row as 'member' (nobody
-      // can self-assign a privileged role at signup); only an admin
-      // session can promote it here, enforced by RLS users_update_admin.
-      if (role !== 'member') {
-        const { data: promoted, error: roleError } = await supabase
-          .from('users')
-          .update({ role, updated_at: new Date().toISOString() })
-          .eq('id', uid)
-          .select('role')
-          .single();
-        if (roleError || promoted?.role !== role) {
-          throw new Error('role-assign-failed');
-        }
-      }
-      setCreatedRole(role);
-
-      // Link member -> login account.
-      const { error: linkError } = await supabase
-        .from('members')
-        .update({ user_id: uid, email: memberRow.email || email, intended_role: role, updated_at: new Date().toISOString() })
-        .eq('id', selectedMember.id);
-      if (linkError) {
-        // Pre-SQL-patch DBs have no intended_role column; link must still work.
-        const { error: retryError } = await supabase
-          .from('members')
-          .update({ user_id: uid, email: memberRow.email || email, updated_at: new Date().toISOString() })
-          .eq('id', selectedMember.id);
-        if (retryError) throw retryError;
-      }
-
+      // Server-side creation + role assignment + member linking all
+      // happen inside the Edge Function after it verifies this admin
+      // session. No direct signup from the browser, no fallback.
+      const result = await createMemberAccountViaEdgeFunction({
+        memberId: selectedMember.id,
+        email,
+        password: password.trim(),
+        role,
+      });
+      setCreatedRole(isAssignableRole(result.role) ? result.role : role);
       setCreatedPassword(password.trim());
-      if (!hasSession) {
-        // "Confirm email" still ON: account exists but cannot log in yet.
-        setErrorMessage('অ্যাকাউন্ট তৈরি হয়েছে। লগইনের আগে Supabase → Authentication → Providers → Email থেকে "Confirm email" বন্ধ করে দিন।');
-        setState('error');
-      } else {
-        setState('done');
-      }
+      setState('done');
       loadMembersWithoutAccount();
     } catch (err: any) {
       console.error('CreateMemberAccount error:', err);
-      let msg = 'অ্যাকাউন্ট তৈরি করতে সমস্যা। আবার চেষ্টা করুন।';
-      if (err.message?.includes('already registered') || err.message?.includes('already been registered'))
-        msg = 'এই ইমেল দিয়ে আগেই অ্যাকাউন্ট আছে।';
-      else if (err.status === 429)
-        msg = 'এখন অনেক চেষ্টা হয়েছে, কিছুক্ষণ পর আবার চেষ্টা করুন।';
-      else if (err.message === 'role-assign-failed')
-        msg = 'অ্যাকাউন্ট তৈরি হয়েছে, কিন্তু ভূমিকা সেট করা যায়নি। Users পেজ থেকে ভূমিকা বদলে দিন।';
-      else if (err.message === 'member-not-found')
-        msg = 'সদস্য খুঁজে পাওয়া যায়নি। পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।';
+      const msg = err instanceof CreateMemberAccountError
+        ? err.message
+        : 'অ্যাকাউন্ট তৈরি করতে সমস্যা। আবার চেষ্টা করুন।';
       setErrorMessage(msg);
       setState('error');
+      if (err?.code === 'member_has_account') loadMembersWithoutAccount();
     }
   };
 

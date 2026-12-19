@@ -17,34 +17,68 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
-/**
- * Create a member auth account WITHOUT hijacking the admin session and
- * without instantiating a second GoTrueClient (which logs a
- * "Multiple GoTrueClient instances" warning). A direct call to the
- * Auth signup endpoint does the same job with no extra client.
- * Returns the new user and whether a session was issued (no session
- * means "Confirm email" is still ON in Supabase Auth settings).
- */
-export async function signUpMemberAccount(
-  email: string,
-  password: string,
-  fullName: string,
-): Promise<{ user: { id: string; identities?: unknown[] } | null; hasSession: boolean }> {
-  const res = await fetch(`${supabaseUrl}/auth/v1/signup`, {
-    method: 'POST',
-    headers: { apikey: supabaseAnonKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, data: { full_name: fullName } }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err: any = new Error(body?.msg || body?.message || body?.error_description || 'Signup failed');
-    err.status = res.status;
-    throw err;
+export interface CreateMemberAccountResult {
+  userId: string;
+  email: string;
+  role: string;
+  memberId: string;
+}
+
+export class CreateMemberAccountError extends Error {
+  code: string;
+  status?: number;
+  constructor(code: string, messageBn: string, status?: number) {
+    super(messageBn);
+    this.code = code;
+    this.status = status;
   }
-  // Confirm-email OFF: { access_token, ..., user }.
-  // Confirm-email ON:  the user object itself, no session.
-  const user = body?.user ?? (body?.id ? body : null);
-  return { user, hasSession: Boolean(body?.access_token) };
+}
+
+/**
+ * Create a member login account through the `create-member-account`
+ * Edge Function (server-side, service_role). The browser never signs
+ * up users directly, so public signup can stay OFF in Supabase Auth.
+ * If the function is not deployed yet this throws code
+ * 'function_not_deployed' with a clear Bangla message — it must NEVER
+ * silently fall back to public signup.
+ */
+export async function createMemberAccountViaEdgeFunction(params: {
+  memberId: string;
+  email: string;
+  password: string;
+  role: string;
+}): Promise<CreateMemberAccountResult> {
+  const { data, error } = await supabase.functions.invoke(
+    'create-member-account',
+    { body: params },
+  );
+  if (error) {
+    // FunctionsHttpError carries the JSON body in error.context.
+    let code = 'function_error';
+    let messageBn = 'অ্যাকাউন্ট তৈরি করতে সমস্যা। আবার চেষ্টা করুন।';
+    let status: number | undefined;
+    const ctx: any = (error as any)?.context;
+    if (ctx && typeof ctx.status === 'number') status = ctx.status;
+    try {
+      const body = ctx && typeof ctx.json === 'function' ? await ctx.json() : null;
+      if (body?.code) code = body.code;
+      if (body?.message_bn) messageBn = body.message_bn;
+    } catch { /* keep defaults */ }
+    if (status === 404 || code === 'NOT_FOUND' || /not found/i.test(error.message ?? '')) {
+      code = 'function_not_deployed';
+      messageBn =
+        'নিরাপদ অ্যাকাউন্ট তৈরির Edge Function এখনো deploy করা হয়নি। ' +
+        'docs/EDGE_FUNCTION_DEPLOY_BN.md ধরে deploy করে তারপর আবার চেষ্টা করুন।';
+    }
+    throw new CreateMemberAccountError(code, messageBn, status);
+  }
+  if (!data?.ok) {
+    throw new CreateMemberAccountError(
+      data?.code ?? 'function_error',
+      data?.message_bn ?? 'অ্যাকাউন্ট তৈরি করতে সমস্যা। আবার চেষ্টা করুন।',
+    );
+  }
+  return data as CreateMemberAccountResult;
 }
 
 // Database types (generated from Supabase CLI: `supabase gen types typescript --project-id <ref> > src/types/database.ts`)

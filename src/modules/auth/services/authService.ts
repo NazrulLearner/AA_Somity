@@ -2,7 +2,7 @@
 import {
   type User as SupabaseUser
 } from '@supabase/supabase-js';
-import { supabase, signUpMemberAccount } from '../../../services/supabase/client';
+import { supabase, createMemberAccountViaEdgeFunction } from '../../../services/supabase/client';
 import { isAssignableRole } from '../../../constants/roles';
 import type { UserRole } from '../../../types/common';
 
@@ -36,43 +36,25 @@ export interface CreateUserAccountParams {
 }
 
 /**
- * Creates a new user in Supabase Auth and a corresponding entry in the users table.
- * Note: Supabase sign-up triggers might also handle the users table entry,
- * but we'll do it explicitly here for consistency with the legacy flow.
+ * Creates a member login account via the create-member-account Edge
+ * Function, which also sets users.role and links members.user_id.
  */
 export const createUserAccount = async (params: CreateUserAccountParams): Promise<SupabaseUser> => {
-  // Admin-only: verified fresh from DB; RLS enforces it server-side too.
-  // Signup itself always creates role='member' (handle_new_user trigger);
-  // privileged role is promoted afterwards by the admin session only.
-  const { data: me } = await supabase.auth.getUser();
-  const { data: myRow } = me?.user
-    ? await supabase.from('users').select('role, is_active').eq('id', me.user.id).maybeSingle()
-    : { data: null };
-  if (!myRow?.is_active || !['admin', 'super_admin'].includes(myRow.role)) {
-    throw new Error('শুধু অ্যাডমিন/সুপার অ্যাডমিন অ্যাকাউন্ট তৈরি করতে পারবেন।');
-  }
+  // Account creation goes through the create-member-account Edge
+  // Function (server-side service_role, admin verified there).
+  // The browser never signs up users directly, so public signup can
+  // stay OFF. params.memberId must be the members.id UUID.
   const role = isAssignableRole(params.role) ? params.role : 'member';
-  if (role === 'super_admin' && myRow.role !== 'super_admin') {
-    throw new Error('সুপার অ্যাডমিন ভূমিকা শুধু সুপার অ্যাডমিনই দিতে পারবেন।');
-  }
-  const { user: authUser } = await signUpMemberAccount(params.email, params.password, params.fullName);
-  if (!authUser || (authUser.identities && authUser.identities.length === 0)) {
-    throw new Error('এই ইমেইল আগে ব্যবহার করা হয়েছে। অন্য ইমেইল দিন।');
-  }
-  await supabase.from('users')
-    .upsert({ id: authUser.id, email: params.email, role: 'member' },
-            { onConflict: 'id', ignoreDuplicates: true });
-  if (role !== 'member') {
-    const { error } = await supabase.from('users')
-      .update({ role, updated_at: new Date().toISOString() }).eq('id', authUser.id);
-    if (error) throw error;
-  }
-  if (params.memberId) {
-    await supabase.from('members')
-      .update({ user_id: authUser.id, intended_role: role })
-      .eq('id', params.memberId);
-  }
-  return authUser as unknown as SupabaseUser;
+  const result = await createMemberAccountViaEdgeFunction({
+    memberId: params.memberId,
+    email: params.email.trim().toLowerCase(),
+    password: params.password,
+    role,
+  });
+  return {
+    id: result.userId,
+    email: result.email,
+  } as unknown as SupabaseUser;
 };
 
 // ============================================
