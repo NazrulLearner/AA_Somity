@@ -6,6 +6,8 @@ import { Outlet, useLocation } from 'react-router-dom';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
+import MobileBottomNav from './MobileBottomNav';
+import { classifyPage } from './adaptiveNav';
 
 const DashboardLayout: React.FC = () => {
   const location = useLocation();
@@ -47,6 +49,9 @@ const DashboardLayout: React.FC = () => {
   const toggleSidebar = () => {
     setSidebarOpen(!sidebarOpen);
   };
+
+  // Focus/form page-এ mobile bottom nav লুকানো — sticky Save বার যাতে ঢাকা না পড়ে
+  const isFocusPage = classifyPage(location.pathname) === 'focus';
 
   return (
     // ===== মূল কন্টেইনার =====
@@ -91,13 +96,20 @@ const DashboardLayout: React.FC = () => {
         {/* flex-1: বাকি জায়গা নেবে */}
         {/* overflow-y-auto: উল্লম্ব স্ক্রল হবে */}
         {/* p-4: প্যাডিং (মোবাইলে কম, ডেস্কটপে বেশি) */}
-        <main className="flex-1 overflow-y-auto bg-gray-100 p-4 sm:p-5 lg:p-6">
+        <main
+          className={`flex-1 overflow-y-auto bg-gray-100 p-4 sm:p-5 lg:p-6 ${
+            isFocusPage ? '' : 'pb-24 sm:pb-24 lg:pb-6'
+          }`}
+        >
           {/* Page crash হলে শুধু main content-এ fallback; Sidebar/Topbar চলতে থাকে। Route বদলালে error নিজে clear হয়। */}
           <ErrorBoundary resetKey={location.pathname}>
             <Outlet /> {/* এখানে রাউটের কন্টেন্ট রেন্ডার হবে */}
           </ErrorBoundary>
         </main>
       </div>
+
+      {/* ===== মোবাইল bottom navigation (desktop/focus page-এ নেই) ===== */}
+      {!isFocusPage && <MobileBottomNav onMenu={() => setSidebarOpen(true)} />}
     </div>
   );
 };
