@@ -137,6 +137,13 @@ export interface SomitySettings {
     collectorSettings?: CollectorConfig;
     // ✅ নতুন ফিচার: কালেক্টরের নিজস্ব ব্যাংক অ্যাকাউন্ট ব্যবহারের অনুমতি
     allowCollectorPersonalAccount?: boolean;  // 👈 এটা যোগ করুন
+    // সমিতির নিজস্ব মোবাইল-ওয়ালেট নম্বর (সদস্য claim করার সময় দেখতে পায়;
+    // খালি string = সেই মাধ্যমের নম্বর সেট করা নেই, কোনো ভুয়া নম্বর নয়)
+    walletAccounts: {
+      bikash: string;
+      nogod: string;
+      rocket: string;
+    };
   };
   financial: {
     fiscalYearStart: string;
@@ -293,7 +300,8 @@ export const DEFAULT_SOMITY_SETTINGS: SomitySettings = {
     smsReminder: true,
     emailReminder: true,
     collectorSettings: { enabled: true, collectors: [] },
-    allowCollectorPersonalAccount: false  // 👈 নতুন ফিল্ড যোগ করুন
+    allowCollectorPersonalAccount: false,  // 👈 নতুন ফিল্ড যোগ করুন
+    walletAccounts: { bikash: '', nogod: '', rocket: '' }
   },
   financial: {
     fiscalYearStart: 'July-2021',

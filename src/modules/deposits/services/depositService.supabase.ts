@@ -1,72 +1,10 @@
 // src/modules/deposits/services/depositService.supabase.ts
 // Deposits module — Supabase service layer
-// Pattern: Supabase-এ data না পেলে (error / empty) dataUnavailable = true,
-// UI-তে "Data Unavailable" state + sample data দেখায়। Mock data কখনো Supabase-এ write হয় না।
+// Pattern: শুধু আসল error হলেই dataUnavailable = true (UI-তে honest banner)।
+// Table খালি থাকা error নয় — তখন data = [] আর dataUnavailable = false। কোনো sample/mock data দেখানো হয় না।
 
 import { supabase } from '../../../services/supabase/client';
 import type { Deposit, DepositFetchResult, DepositSummary } from '../types/deposit.types';
-
-// ============================================================
-// SAMPLE DATA — শুধুমাত্র UI demo এর জন্য (UI-layer only)
-// Supabase-এ কিছুই write করা হয় না
-// ============================================================
-
-export const sampleDeposits: Deposit[] = [
-  {
-    id: 'sample-1',
-    depositNo: 'DEP_1001',
-    date: new Date().toISOString(),
-    source: 'cashier',
-    collectorName: 'ক্যাশিয়ার অফিস',
-    memberIds: ['MBR_0001', 'MBR_0002', 'MBR_0003'],
-    amount: 55000,
-    bankAccountName: 'Somity Main Account',
-    reference: 'SLIP_88231',
-    status: 'verified',
-    verifiedBy: 'admin',
-    verifiedAt: new Date().toISOString(),
-    notes: 'সাপ্তাহিক ক্যাশ জমা',
-  },
-  {
-    id: 'sample-2',
-    depositNo: 'DEP_1002',
-    date: new Date().toISOString(),
-    source: 'collector',
-    collectorId: 'USR_0012',
-    collectorName: 'রাহুল (Collector)',
-    memberIds: ['MBR_0004'],
-    amount: 25000,
-    bankAccountName: 'Collector Account',
-    reference: 'SLIP_88245',
-    status: 'pending_verification',
-    notes: 'সদস্য সংগ্রহ জমা',
-  },
-  {
-    id: 'sample-3',
-    depositNo: 'DEP_1003',
-    date: new Date().toISOString(),
-    source: 'member_direct',
-    memberIds: ['MBR_0007'],
-    amount: 10000,
-    bankAccountName: 'Somity Main Account',
-    reference: 'BKASH_552341',
-    status: 'pending_verification',
-    notes: 'সদস্য সরাসরি জমা (Flow C)',
-  },
-  {
-    id: 'sample-4',
-    depositNo: 'DEP_1004',
-    date: new Date().toISOString(),
-    source: 'office',
-    amount: 150000,
-    bankAccountName: 'Somity Main Account',
-    reference: 'TRF_2024_0091',
-    status: 'verified',
-    verifiedBy: 'super_admin',
-    verifiedAt: new Date().toISOString(),
-    notes: 'সম্প্রদায় অনুষ্ঠান ভাড়া আয়',
-  },
-];
 
 // ============================================================
 // HELPERS — Supabase row → Deposit type mapping
@@ -121,7 +59,8 @@ export async function fetchDeposits(page = 0, pageSize = 50): Promise<DepositFet
     }
 
     if (!data || data.length === 0) {
-      return { data: [], dataUnavailable: true };
+      // Table খালি = এখনো কোনো জমা নেই; এটা error নয়।
+      return { data: [], dataUnavailable: false };
     }
 
     const deposits: Deposit[] = data.map(mapRowToDeposit);
@@ -141,7 +80,6 @@ export async function fetchDepositSummary(): Promise<DepositSummary> {
   const { data, dataUnavailable } = await fetchDeposits(0, 100);
 
   if (dataUnavailable || data.length === 0) {
-    // UI-তে "Data Unavailable" banner থাকে; এই summary শুধু sample গণনার জন্য
     return { totalDeposits: 0, totalAmount: 0, todayAmount: 0, pendingVerification: 0 };
   }
 
@@ -388,7 +326,6 @@ export async function deleteDeposit(depositId: string): Promise<{ success: boole
 export default {
   fetchDeposits,
   fetchDepositSummary,
-  sampleDeposits,
   createDeposit,
   verifyDeposit,
   deleteDeposit,

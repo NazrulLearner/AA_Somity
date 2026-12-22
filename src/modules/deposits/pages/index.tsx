@@ -1,12 +1,12 @@
 // src/modules/deposits/pages/index.tsx
-// Deposits Overview — Supabase fetch; না পেলে "Data Unavailable" banner + sample data
+// Deposits Overview — Supabase fetch; আসল error হলে honest banner, খালি হলে empty state (sample data কখনো নয়)
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Banknote, Building2, Clock, CheckCircle2, PlusCircle, ArrowRight } from 'lucide-react';
-import { fetchDeposits, sampleDeposits } from '../services/depositService.supabase';
+import { fetchDeposits } from '../services/depositService.supabase';
 import type { Deposit, DepositFetchResult } from '../types/deposit.types';
-import DataUnavailableBanner, { SampleDataTag } from '../components/DataUnavailableBanner';
+import DataUnavailableBanner from '../components/DataUnavailableBanner';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
 
 const statusBadge: Record<string, { label: string; cls: string }> = {
@@ -35,7 +35,7 @@ const StatCard = ({ title, value, icon: Icon, color, bgColor }: any) => (
 const DepositsOverview: React.FC = () => {
   const { formatAmount } = useSomitySettings();
   const [loading, setLoading] = useState(true);
-  const [result, setResult] = useState<DepositFetchResult>({ data: [], dataUnavailable: true });
+  const [result, setResult] = useState<DepositFetchResult>({ data: [], dataUnavailable: false });
 
   useEffect(() => {
     (async () => {
@@ -45,8 +45,7 @@ const DepositsOverview: React.FC = () => {
     })();
   }, []);
 
-  // Real data না পেলে sample দেখাই — কিন্তু sample হিসেবে labeled
-  const deposits: Deposit[] = result.dataUnavailable ? sampleDeposits : result.data;
+  const deposits: Deposit[] = result.data;
   const showBanner = result.dataUnavailable;
 
   const totals = {
@@ -119,7 +118,6 @@ const DepositsOverview: React.FC = () => {
                   <td className="px-5 py-3.5 font-mono text-xs whitespace-nowrap">
                     <span className="inline-flex items-center gap-2">
                       {d.depositNo || d.id}
-                      {showBanner && <SampleDataTag />}
                     </span>
                   </td>
                   <td className="px-5 py-3.5 capitalize text-gray-600 whitespace-nowrap">{d.source}</td>
@@ -141,6 +139,14 @@ const DepositsOverview: React.FC = () => {
               ))}
             </tbody>
           </table>
+          {deposits.length === 0 && !showBanner && (
+            <div className="text-center py-14 text-sm text-gray-500">
+              <p>এখনো কোনো জমা নেই</p>
+              <Link to="/deposits/entry" className="mt-2 inline-block font-medium text-emerald-600 hover:underline">
+                নতুন জমা যোগ করুন
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </div>

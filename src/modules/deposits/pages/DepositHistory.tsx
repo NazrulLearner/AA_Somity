@@ -1,11 +1,11 @@
 // src/modules/deposits/pages/DepositHistory.tsx
-// Deposit হিস্টরি — Supabase fetch + filter; না পেলে "Data Unavailable" banner + sample data
+// Deposit হিস্টরি — Supabase fetch + filter; আসল error হলে honest banner, খালি হলে empty state (sample data কখনো নয়)
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Download, Clock, Landmark } from 'lucide-react';
 import { toast } from 'sonner';
-import { fetchDeposits, sampleDeposits } from '../services/depositService.supabase';
+import { fetchDeposits } from '../services/depositService.supabase';
 import type { Deposit, DepositFetchResult } from '../types/deposit.types';
-import DataUnavailableBanner, { SampleDataTag } from '../components/DataUnavailableBanner';
+import DataUnavailableBanner from '../components/DataUnavailableBanner';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
 
 const statusBadge: Record<string, { label: string; cls: string }> = {
@@ -24,7 +24,7 @@ const sourceLabel: Record<string, string> = {
 const DepositHistory: React.FC = () => {
   const { formatAmount } = useSomitySettings();
   const [loading, setLoading] = useState(true);
-  const [result, setResult] = useState<DepositFetchResult>({ data: [], dataUnavailable: true });
+  const [result, setResult] = useState<DepositFetchResult>({ data: [], dataUnavailable: false });
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterSource, setFilterSource] = useState('all');
@@ -37,8 +37,7 @@ const DepositHistory: React.FC = () => {
     })();
   }, []);
 
-  // Real data না পেলে sample দেখাই — labeled
-  const deposits: Deposit[] = result.dataUnavailable ? sampleDeposits : result.data;
+  const deposits: Deposit[] = result.data;
   const showBanner = result.dataUnavailable;
 
   const filtered = useMemo(() => {
@@ -77,7 +76,7 @@ const DepositHistory: React.FC = () => {
     a.download = `deposits_${new Date().toISOString().split('T')[0]}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success(showBanner ? 'নমুনা ডেটা এক্সপোর্ট হয়েছে' : 'ডিপোজিট হিস্টরি এক্সপোর্ট সফল!');
+    toast.success('ডিপোজিট হিস্টরি এক্সপোর্ট সফল!');
   };
 
   if (loading) {
@@ -97,7 +96,8 @@ const DepositHistory: React.FC = () => {
         </div>
         <button
           onClick={handleExport}
-          className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 text-sm"
+          disabled={filtered.length === 0}
+          className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 text-sm disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
         >
           <Download className="w-4 h-4" /> এক্সপোর্ট CSV
         </button>
@@ -181,7 +181,6 @@ const DepositHistory: React.FC = () => {
                   <td className="px-5 py-3.5 font-mono text-xs whitespace-nowrap">
                     <span className="inline-flex items-center gap-2">
                       {d.depositNo || d.id}
-                      {showBanner && <SampleDataTag />}
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-gray-600 whitespace-nowrap">{sourceLabel[d.source] || d.source}</td>

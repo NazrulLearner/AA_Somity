@@ -2,11 +2,13 @@
 // এই ফাইলটি পুরো অ্যাপের লেআউট নিয়ন্ত্রণ করে। এখানে সাইডবার ও টপবার থাকে।
 
 import React, { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
+import ErrorBoundary from '../../components/ErrorBoundary';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 
 const DashboardLayout: React.FC = () => {
+  const location = useLocation();
   // ===== স্টেট ডিক্লেয়ারেশন =====
   // sidebarOpen: সাইডবার খোলা/বন্ধ থাকবে কিনা
   // ডেস্কটপে ডিফল্ট ওপেন, মোবাইলে বন্ধ
@@ -90,7 +92,10 @@ const DashboardLayout: React.FC = () => {
         {/* overflow-y-auto: উল্লম্ব স্ক্রল হবে */}
         {/* p-4: প্যাডিং (মোবাইলে কম, ডেস্কটপে বেশি) */}
         <main className="flex-1 overflow-y-auto bg-gray-100 p-4 sm:p-5 lg:p-6">
-          <Outlet /> {/* এখানে রাউটের কন্টেন্ট রেন্ডার হবে */}
+          {/* Page crash হলে শুধু main content-এ fallback; Sidebar/Topbar চলতে থাকে। Route বদলালে error নিজে clear হয়। */}
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet /> {/* এখানে রাউটের কন্টেন্ট রেন্ডার হবে */}
+          </ErrorBoundary>
         </main>
       </div>
     </div>

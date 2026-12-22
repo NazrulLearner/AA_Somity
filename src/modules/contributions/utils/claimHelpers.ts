@@ -16,52 +16,43 @@ export const shiftMonth = (year: number, monthIndex: number, n: number) => {
 };
 
 export const CLAIM_METHODS: { id: ClaimMethod; label: string }[] = [
-  { id: 'bikash', label: 'bKash' },
-  { id: 'nogod', label: 'Nagad' },
-  { id: 'rocket', label: 'Rocket' },
-  { id: 'bank', label: 'Bank deposit' },
-  { id: 'cash', label: 'Cash to collector' },
+  { id: 'bikash', label: 'বিকাশ (bKash)' },
+  { id: 'nogod', label: 'নগদ অ্যাপ (Nagad)' },
+  { id: 'rocket', label: 'রকেট (Rocket)' },
+  { id: 'bank', label: 'ব্যাংক জমা (Bank)' },
+  { id: 'cash', label: 'কালেক্টরকে নগদ (Cash)' },
 ];
 
 export const isMobileWallet = (m: ClaimMethod) => m === 'bikash' || m === 'nogod' || m === 'rocket';
 
 export const methodLabel = (m: ClaimMethod) => CLAIM_METHODS.find((x) => x.id === m)?.label ?? m;
 
-/**
- * TODO: move these to Settings → Somity bank / wallet accounts
- * (useBankAccounts / SomityBankSettings already exist).
- */
-export const SOMITY_PAY_INFO: Record<ClaimMethod, string> = {
-  bikash: '[Somity bKash number]',
-  nogod: '[Somity Nagad number]',
-  rocket: '[Somity Rocket number]',
-  bank: '[Bank name and account number]',
-  cash: '',
+export const CLAIM_STATUS_UI: Record<ClaimStatus, { label: string; cls: string }> = {
+  pending: { label: 'যাচাই চলছে', cls: 'bg-blue-100 text-blue-700' },
+  approved: { label: 'অনুমোদিত', cls: 'bg-green-100 text-green-700' },
+  rejected: { label: 'প্রত্যাখ্যাত', cls: 'bg-red-100 text-red-700' },
+  cancelled: { label: 'প্রত্যাহার করা', cls: 'bg-gray-100 text-gray-600' },
 };
 
-export const CLAIM_STATUS_UI: Record<ClaimStatus, { label: string; cls: string }> = {
-  pending: { label: 'Under review', cls: 'bg-blue-100 text-blue-700' },
-  approved: { label: 'Approved', cls: 'bg-green-100 text-green-700' },
-  rejected: { label: 'Rejected', cls: 'bg-red-100 text-red-700' },
-  cancelled: { label: 'Cancelled', cls: 'bg-gray-100 text-gray-600' },
-};
+/** Settings-এ pay-to তথ্য বসানো না থাকলে member-কে দেখানোর বার্তা */
+export const PAY_INFO_MISSING_BN = 'Settings-এ নম্বর বসানো হয়নি — admin-কে জানান';
 
 /** Returns { fieldName: errorMessage } — empty object means valid. */
 export const validateClaimPayment = (v: ClaimFormValues): Record<string, string> => {
   const e: Record<string, string> = {};
   const today = new Date().toISOString().split('T')[0];
 
-  if (!v.paymentDate) e.paymentDate = 'Enter the date';
-  else if (v.paymentDate > today) e.paymentDate = 'Future date is not allowed';
+  if (!v.paymentDate) e.paymentDate = 'পেমেন্টের তারিখ দিন';
+  else if (v.paymentDate > today) e.paymentDate = 'ভবিষ্যতের তারিখ দেওয়া যাবে না';
 
   if (isMobileWallet(v.method)) {
-    if (v.transactionRef.trim().length < 6) e.transactionRef = 'Enter a valid transaction ID';
-    if (!/^01[3-9]\d{8}$/.test(v.senderNumber.replace(/\D/g, ''))) e.senderNumber = 'Enter a valid mobile number';
+    if (v.transactionRef.trim().length < 6) e.transactionRef = 'সঠিক ট্রানজেকশন আইডি (TrxID) দিন';
+    if (!/^01[3-9]\d{8}$/.test(v.senderNumber.replace(/\D/g, ''))) e.senderNumber = 'সঠিক মোবাইল নম্বর দিন';
   } else if (v.method === 'bank') {
-    if (!v.bankName.trim()) e.bankName = 'Enter the bank name';
-    if (!v.transactionRef.trim()) e.transactionRef = 'Enter the slip/reference number';
+    if (!v.bankName.trim()) e.bankName = 'ব্যাংকের নাম দিন';
+    if (!v.transactionRef.trim()) e.transactionRef = 'স্লিপ / রেফারেন্স নম্বর দিন';
   } else if (!v.collectorName.trim()) {
-    e.collectorName = 'Enter the collector name';
+    e.collectorName = 'কালেক্টর বাছাই করুন';
   }
   return e;
 };

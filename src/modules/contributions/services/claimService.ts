@@ -1,25 +1,65 @@
 // src/modules/contributions/services/claimService.ts
 //
-// ✅ REAL (Supabase). Table: `fee_claims` — claim_id = claimId (যেমন CL-2026-001)
-//    counter: `system_counters` with counter_name = 'feeClaims-<year>' (sequential claimId)
-// • বকেয়া/পরিশোধিত মাস -> memberDueService.getMemberFeeStatus() (Contribution Entry এর হিসাবের সাথে হুবহু এক)
-// • approve -> contributionService.addFeePayment(toFeePaymentRequest(claim)) → receipt/bank-transaction/financials সব auto
-// • proof ছবি এখনো Storage এ যায় না (proofName শুধু নাম) — পরে Storage যোগ করুন
-// ⚠️ RLS: Supabase policies for fee_claims (member নিজের claim 'pending' দিয়ে create; approve শুধু admin)
+// ✅ REAL (Supabase). Table: `fee_claims`
+//    • id = UUID PK (DB default) — client কখনো id পাঠায় না
+//    • claim_id = 'CL-2026-001' (system_counters 'feeClaims-<year>' থেকে sequential)
+// • বকেয়া মাস -> memberDueService.getMemberFeeStatus() (Contribution Entry এর হিসাবের সাথে হুবহু এক)
+//   ভবিষ্যতের মাস claim করা যায় না — approve RPC (record_contribution_batch) ভবিষ্যৎ মাস reject করে।
+// • approve -> contributionEntryService.recordContributionBatch() (RPC record_contribution_batch,
+//   collector/payment-method/destination-bank সহ, batch_id দিয়ে idempotent)।
+//   supabase/contribution-entry-v2.sql run না হলে approve বন্ধ + Bangla banner।
+// • proof ছবি -> private Storage bucket 'fee-claim-proofs' (supabase/claim-proof-storage.sql)।
+//   Upload ব্যর্থ হলে submit বন্ধ — প্রমাণ চুপচাপ বাদ যায় না।
+// • সব update snake_case + .eq('status','pending') + row-count যাচাই (0 row = স্পষ্ট Bangla error)।
 
 import { supabase } from '../../../services/supabase/client';
 import { MONTHS, MONTHS_BN, parseFiscalYearStart } from '../../../utils/calculations/contributionCalculator';
-import type { FeePaymentRequest } from '../../../types';
 import type {
   ClaimableMonth, ClaimListFilter, ClaimStats, FeeClaim, FeeSnapshot, FeeStripItem, NewFeeClaimInput,
 } from '../types/claims';
-import { monthKey, shiftMonth } from '../utils/claimHelpers';
+import { isMobileWallet, monthKey, shiftMonth } from '../utils/claimHelpers';
 import { memberDueService } from './memberDueService';
-import { contributionService } from './contributionService';
+import {
+  CONTRIBUTION_V2_SQL_BANNER_BN,
+  loadContributionEntryOptions,
+  recordContributionBatch,
+  type DestinationType,
+  type EntryBankAccount,
+} from './contributionEntryService';
 
-/** Supabase undefined সহ্য করে না */
-const clean = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
+export const CLAIM_PROOF_BUCKET = 'fee-claim-proofs';
+export const CLAIM_PROOF_SQL_BN =
+  'প্রমাণের ছবি upload করা যায়নি। Supabase-এ supabase/claim-proof-storage.sql ফাইলটি run করা হয়েছে কিনা admin-কে দেখতে বলুন, তারপর আবার চেষ্টা করুন। দাবি জমা হয়নি।';
+
 const byNewest = (a: FeeClaim, b: FeeClaim) => b.createdAt.localeCompare(a.createdAt);
+
+const mapFeeClaim = (data: any): FeeClaim => ({
+  id: data.id,
+  claimId: data.claim_id,
+  memberId: data.member_id,
+  memberName: data.member_name,
+  months: Array.isArray(data.months) ? data.months : [],
+  totalAmount: Number(data.total_amount ?? 0),
+  method: data.method,
+  transactionRef: data.transaction_ref ?? undefined,
+  senderNumber: data.sender_number ?? undefined,
+  bankName: data.bank_name ?? undefined,
+  proofName: data.proof_name ?? undefined,
+  proofPath: data.proof_path ?? undefined,
+  collectorName: data.collector_name ?? undefined,
+  collectorConfirmed: data.collector_confirmed ?? undefined,
+  collectorConfirmedBy: data.collector_confirmed_by ?? undefined,
+  collectorConfirmedAt: data.collector_confirmed_at ?? undefined,
+  paymentDate: data.payment_date,
+  note: data.note ?? undefined,
+  status: data.status,
+  receiptId: data.receipt_id ?? undefined,
+  reviewedBy: data.reviewed_by ?? undefined,
+  reviewedAt: data.reviewed_at ?? undefined,
+  rejectReason: data.reject_reason ?? undefined,
+  createdAt: data.created_at,
+  createdBy: data.created_by ?? undefined,
+});
 
 const readClaims = async (constraints: { column: string; value: unknown }[] = []): Promise<FeeClaim[]> => {
   let query = supabase.from('fee_claims').select('*');
@@ -31,35 +71,51 @@ const readClaims = async (constraints: { column: string; value: unknown }[] = []
   return (data || []).map(mapFeeClaim);
 };
 
-const mapFeeClaim = (data: any): FeeClaim => ({
-  id: data.id,
-  claimId: data.claim_id,
-  memberId: data.member_id,
-  memberName: data.member_name,
-  months: data.months,
-  totalAmount: data.total_amount,
-  method: data.method,
-  transactionRef: data.transaction_ref,
-  proofName: data.proof_name,
-  collectorName: data.collector_name,
-  collectorConfirmed: data.collector_confirmed,
-  collectorConfirmedBy: data.collector_confirmed_by,
-  collectorConfirmedAt: data.collector_confirmed_at,
-  paymentDate: data.payment_date,
-  note: data.note,
-  status: data.status,
-  receiptId: data.receipt_id,
-  reviewedBy: data.reviewed_by,
-  reviewedAt: data.reviewed_at,
-  rejectReason: data.reject_reason,
-  createdAt: data.created_at,
-  createdBy: data.created_by,
-});
+const fetchClaim = async (claimId: string): Promise<FeeClaim> => {
+  const { data, error } = await supabase
+    .from('fee_claims')
+    .select('*')
+    .eq('claim_id', claimId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('দাবিটি পাওয়া যায়নি।');
+  return mapFeeClaim(data);
+};
+
+/** reviewed_by / created_by-তে auth uid (users.id) বসে — নাম নয় */
+const requireAuthUid = async (): Promise<string> => {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) throw new Error('লগইন করা নেই। আবার লগইন করুন।');
+  return data.user.id;
+};
+
+/**
+ * Pending claim-এই শুধু update; 0 row মানে হয় ইতিমধ্যে যাচাই হয়ে গেছে,
+ * নয়তো RLS policy update আটকেছে — দুটোই স্পষ্ট করে বলা হয়, চুপচাপ সফল দেখানো হয় না।
+ */
+const updatePendingClaim = async (
+  claimId: string,
+  patch: Record<string, unknown>,
+  zeroRowMessage: string,
+): Promise<FeeClaim> => {
+  const { data, error } = await supabase
+    .from('fee_claims')
+    .update(patch)
+    .eq('claim_id', claimId)
+    .eq('status', 'pending')
+    .select('*');
+  if (error) throw new Error(error.message || 'দাবি হালনাগাদ করা যায়নি।');
+  if (!data || data.length === 0) throw new Error(zeroRowMessage);
+  return mapFeeClaim(data[0]);
+};
+
+const ALREADY_REVIEWED_BN =
+  'দাবিটি আর pending নেই — হয়তো ইতিমধ্যে যাচাই হয়ে গেছে। পেজটি আবার লোড করে দেখুন।';
 
 /** Somity র ফি শুরুর মাস (Contribution Entry এর মতো) */
 const getSomityStart = async () => {
   try {
-    const { data } = await supabase.from('somity_settings').select('financial').single();
+    const { data } = await supabase.from('somity_settings').select('financial').eq('id', 'config').maybeSingle();
     const fiscalYearStart = data?.financial?.fiscalYearStart || 'July-2021';
     return parseFiscalYearStart(fiscalYearStart);
   } catch {
@@ -82,6 +138,38 @@ type YM = { month: string; year: number };
 const monthIdx = (name: string): number => (MONTHS as readonly string[]).indexOf(name);
 const keyOf = (m: YM) => monthKey(m.year, monthIdx(m.month));
 
+/** Claim-এর UUID থেকে deterministic batch_id (SHA-256 -> UUID আকারে) — re-approve idempotent */
+const deterministicBatchId = async (claimUuid: string): Promise<string> => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(claimUuid));
+  const bytes = new Uint8Array(digest).slice(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50; // version 5
+  bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+export interface ClaimCollectorOption {
+  /** Settings-এ বসানো হুবহু নাম — fee_claims.collector_name-এ এটাই যায় */
+  name: string;
+  /** Somity member_number (Settings collector list-এর key) */
+  memberNumber: string;
+}
+
+export interface ClaimPayInfo {
+  walletAccounts: { bikash: string; nogod: string; rocket: string };
+  /** সমিতির অফিসিয়াল ব্যাংক (bank_accounts থেকে; member role-এ RLS-এ লুকানো থাকতে পারে) */
+  somityBank: EntryBankAccount | null;
+  collectors: ClaimCollectorOption[];
+}
+
+export interface ApproveClaimInput {
+  /** members.id (UUID) — Settings-এর সক্রিয় কালেক্টরদের একজন */
+  collectorMemberUuid: string;
+  /** bank claim-এর জন্য বাধ্যতামূলক; cash/wallet-এ method অনুযায়ী service ঠিক করে দেয় */
+  destinationType?: DestinationType;
+  destinationBankAccountId?: string | null;
+}
+
 export const claimService = {
   async getMemberFeeInfo(memberId: string): Promise<{ memberName: string; monthlyFee: number }> {
     const [{ data: memberData }, monthlyFee] = await Promise.all([
@@ -90,6 +178,45 @@ export const claimService = {
     ]);
     const memberName = memberData ? (memberData.name || '') : '';
     return { memberName, monthlyFee };
+  },
+
+  /**
+   * Member-কে দেখানোর pay-to তথ্য — কোনো placeholder নয়।
+   * • wallet নম্বর + collector তালিকা: somity_settings.collection থেকে
+   *   (সব authenticated পড়তে পারে; member role-এ members/bank_accounts RLS-এ লুকানো,
+   *   তাই collector নাম Settings JSON থেকেই নেওয়া হয় — হুবহু একই তালিকা)।
+   * • অফিসিয়াল ব্যাংক: loadContributionEntryOptions().somityBanks[0]।
+   */
+  async getClaimPayInfo(): Promise<ClaimPayInfo> {
+    const [settingsRes, options] = await Promise.all([
+      supabase.from('somity_settings').select('collection').eq('id', 'config').maybeSingle(),
+      loadContributionEntryOptions().catch(() => null),
+    ]);
+    const collection = (settingsRes.data?.collection ?? {}) as Record<string, any>;
+    const wallet = collection.walletAccounts ?? {};
+    const settingsCollectors: any[] = Array.isArray(collection.collectorSettings?.collectors)
+      ? collection.collectorSettings.collectors
+      : [];
+
+    const collectors: ClaimCollectorOption[] = settingsCollectors
+      .filter((c) => c && c.isActive !== false && String(c.memberName ?? '').trim())
+      .map((c) => ({ name: String(c.memberName).trim(), memberNumber: String(c.memberId ?? '') }));
+    // Options থেকে পাওয়া collector (staff role-এ) তালিকায় না থাকলে যোগ করুন
+    for (const c of options?.collectors ?? []) {
+      if (!collectors.some((x) => x.memberNumber === c.memberNumber)) {
+        collectors.push({ name: c.name, memberNumber: c.memberNumber });
+      }
+    }
+
+    return {
+      walletAccounts: {
+        bikash: String(wallet.bikash ?? '').trim(),
+        nogod: String(wallet.nogod ?? '').trim(),
+        rocket: String(wallet.rocket ?? '').trim(),
+      },
+      somityBank: options?.somityBanks[0] ?? null,
+      collectors,
+    };
   },
 
   async listMemberClaims(memberId: string): Promise<FeeClaim[]> {
@@ -107,8 +234,8 @@ export const claimService = {
 
   /**
    * কোন মাসগুলোর জন্য claim করা যাবে:
-   *  • বকেয়া মাস (somity শুরু থেকে এখন পর্যন্ত, যেগুলো পরিশোধিত নয়)
-   *  • পরের ২ মাস অগ্রিম
+   *  • শুধু বকেয়া/চলতি মাস (পরিশোধিত নয়) — ভবিষ্যতের মাস নয়,
+   *    কারণ approve RPC ভবিষ্যৎ মাস reject করে।
    *  • pending claim থাকলে kind = 'claimed'
    */
   async getClaimableMonths(memberId: string, monthlyFee?: number): Promise<ClaimableMonth[]> {
@@ -119,23 +246,18 @@ export const claimService = {
     ]);
     const fee = monthlyFee ?? status.monthlyFee;
 
-    const paid = new Set(status.paidMonths.map(keyOf));
     const pending = new Map<string, string>();
     claims.filter((c) => c.status === 'pending').forEach((c) => c.months.forEach((m) => pending.set(keyOf(m), c.claimId)));
 
-    const make = (year: number, monthIndex: number, kind: 'due' | 'advance'): ClaimableMonth => {
-      const key = monthKey(year, monthIndex);
+    return status.dueMonths.map((m: YM) => {
+      const idx = monthIdx(m.month);
+      const key = monthKey(m.year, idx);
       const claimId = pending.get(key);
-      return { key, year, month: MONTHS[monthIndex], monthBn: MONTHS_BN[monthIndex], amount: fee, kind: claimId ? 'claimed' : kind, claimId };
-    };
-
-    const out: ClaimableMonth[] = status.dueMonths.map((m: YM) => make(m.year, monthIdx(m.month), 'due'));
-    const now = new Date();
-    for (const offset of [1, 2]) {
-      const { year, monthIndex } = shiftMonth(now.getFullYear(), now.getMonth(), offset);
-      if (!paid.has(monthKey(year, monthIndex))) out.push(make(year, monthIndex, 'advance'));
-    }
-    return out;
+      return {
+        key, year: m.year, month: MONTHS[idx], monthBn: MONTHS_BN[idx], amount: fee,
+        kind: claimId ? 'claimed' as const : 'due' as const, claimId,
+      };
+    });
   },
 
   /** Profile এর ১২ মাসের strip + বকেয়ার হিসাব */
@@ -173,150 +295,216 @@ export const claimService = {
   },
 
   async submitClaim(input: NewFeeClaimInput): Promise<FeeClaim> {
+    if (!input.months.length) throw new Error('অন্তত একটি মাস বাছাই করুন।');
+    if (!input.paymentDate) throw new Error('পেমেন্টের তারিখ দিন।');
+
     const existing = await readClaims([{ column: 'member_id', value: input.memberId }]);
     const clash = existing.some(
       (c) => c.status === 'pending' && c.months.some((m) => input.months.some((n) => n.month === m.month && n.year === m.year)),
     );
-    if (clash) throw new Error('A claim for this month is already submitted.');
+    if (clash) throw new Error('এই মাসের জন্য আগেই একটি দাবি যাচাইয়ের অপেক্ষায় আছে।');
 
-    const claimId = await nextClaimId();
-    const claim: FeeClaim = { ...input, id: claimId, claimId, status: 'pending', createdAt: new Date().toISOString() };
+    const [claimId, authUid] = await Promise.all([nextClaimId(), requireAuthUid()]);
 
-    const { error } = await supabase
+    // প্রমাণ থাকলে আগে upload — ব্যর্থ হলে submit বন্ধ, প্রমাণ চুপচাপ বাদ যাবে না
+    let proofPath: string | null = null;
+    let proofName: string | null = null;
+    if (input.proofFile) {
+      const safeName = input.proofFile.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80) || 'proof';
+      proofPath = `${input.memberId}/${claimId}-${Date.now()}-${safeName}`;
+      const { error: uploadError } = await supabase.storage
+        .from(CLAIM_PROOF_BUCKET)
+        .upload(proofPath, input.proofFile, { contentType: input.proofFile.type || undefined, upsert: false });
+      if (uploadError) throw new Error(CLAIM_PROOF_SQL_BN);
+      proofName = input.proofFile.name;
+    }
+
+    const row: Record<string, unknown> = {
+      // id পাঠানো হয় না — UUID PK, DB default বসায়
+      claim_id: claimId,
+      member_id: input.memberId,
+      member_name: input.memberName,
+      months: input.months,
+      total_amount: input.totalAmount,
+      method: input.method,
+      transaction_ref: input.transactionRef?.trim() || null,
+      sender_number: input.senderNumber?.trim() || null,
+      bank_name: input.bankName?.trim() || null,
+      collector_name: input.collectorName?.trim() || null,
+      collector_confirmed: false,
+      proof_name: proofName,
+      payment_date: input.paymentDate,
+      note: input.note?.trim() || null,
+      status: 'pending',
+      created_by: authUid,
+    };
+    // proof_path কলাম claim-proof-storage.sql-এর আগে থাকে না — upload হলেই শুধু পাঠানো হয়,
+    // নইলে প্রমাণ ছাড়া দাবিও ওই SQL-এর আগে জমা দেওয়া যেত না।
+    if (proofPath) row.proof_path = proofPath;
+
+    const { data, error } = await supabase
       .from('fee_claims')
-      .insert(clean({
-        id: claim.id,
-        claim_id: claim.claimId,
-        member_id: claim.memberId,
-        member_name: claim.memberName,
-        months: claim.months,
-        total_amount: claim.totalAmount,
-        method: claim.method,
-        transaction_ref: claim.transactionRef,
-        proof_name: claim.proofName,
-        collector_name: claim.collectorName,
-        collector_confirmed: claim.collectorConfirmed,
-        collector_confirmed_by: claim.collectorConfirmedBy,
-        collector_confirmed_at: claim.collectorConfirmedAt,
-        note: claim.note,
-        status: claim.status,
-        receipt_id: claim.receiptId,
-        reviewed_by: claim.reviewedBy,
-        reviewed_at: claim.reviewedAt,
-        reject_reason: claim.rejectReason,
-        created_at: claim.createdAt,
-        created_by: claim.createdBy,
-      }));
+      .insert(row)
+      .select('*')
+      .single();
 
-    if (error) throw error;
-    return claim;
+    if (error) {
+      // Insert ব্যর্থ হলে upload করা প্রমাণ অনাথ ফেলে রাখা হয় না (best-effort)
+      if (proofPath) {
+        await supabase.storage.from(CLAIM_PROOF_BUCKET).remove([proofPath]).catch(() => undefined);
+      }
+      if (/proof_path/i.test(error.message ?? '')) throw new Error(CLAIM_PROOF_SQL_BN);
+      throw new Error(error.message || 'দাবি জমা দিতে সমস্যা হয়েছে।');
+    }
+    return mapFeeClaim(data);
+  },
+
+  /** Approver-এর জন্য প্রমাণের signed URL (private bucket, ১ ঘণ্টা) */
+  async getProofSignedUrl(proofPath: string): Promise<string> {
+    const { data, error } = await supabase.storage
+      .from(CLAIM_PROOF_BUCKET)
+      .createSignedUrl(proofPath, 3600);
+    if (error || !data?.signedUrl) {
+      throw new Error('প্রমাণের ছবি খোলা যায়নি। supabase/claim-proof-storage.sql run করা হয়েছে কিনা admin-কে দেখতে বলুন।');
+    }
+    return data.signedUrl;
   },
 
   /** শুধু pending থাকলে member নিজে প্রত্যাহার করতে পারবে */
   async cancelClaim(claimId: string, memberId: string): Promise<void> {
-    const { data, error } = await supabase
-      .from('fee_claims')
-      .select('*')
-      .eq('claim_id', claimId)
-      .single();
+    const c = await fetchClaim(claimId);
+    if (c.memberId !== memberId) throw new Error('দাবিটি পাওয়া যায়নি।');
+    if (c.status !== 'pending') throw new Error('দাবিটি ইতিমধ্যে যাচাই হয়ে গেছে, এখন আর প্রত্যাহার করা যাবে না।');
 
-    if (error || !data) throw new Error('Claim not found.');
-    const c = mapFeeClaim(data);
-    if (c.memberId !== memberId) throw new Error('Claim not found.');
-    if (c.status !== 'pending') throw new Error('This claim is already reviewed and cannot be cancelled.');
-
-    const { error: updateError } = await supabase
-      .from('fee_claims')
-      .update({ status: 'cancelled' })
-      .eq('claim_id', claimId);
-
-    if (updateError) throw updateError;
+    await updatePendingClaim(
+      claimId,
+      { status: 'cancelled' },
+      'দাবি প্রত্যাহার হয়নি — হয়তো ইতিমধ্যে যাচাই হয়ে গেছে, অথবা প্রত্যাহারের অনুমতি (policy) এখনো চালু হয়নি। Admin-কে জানান (supabase/claim-proof-storage.sql run করা হয়েছে কিনা দেখুন)।',
+    );
   },
 
   /**
-   * Approve → real fee payment তৈরি (receipt + bank transaction + member financials)।
-   * addFeePayment নিজেই duplicate মাস আটকায়; ব্যর্থ হলে claim 'pending'ই থাকে।
+   * Approve -> record_contribution_batch RPC দিয়ে আসল চাঁদা জমা
+   * (collector + payment method + destination bank সহ)।
+   * RPC ব্যর্থ হলে (যেমন মাস আগেই জমা) claim 'pending'ই থাকে।
+   * batch_id claim UUID থেকে deterministic — আবার approve চাপলেও দ্বিগুণ জমা হয় না।
    */
   async approveClaim(
     claimId: string,
-    reviewerName: string,
-    reviewer?: { id?: string; memberId?: string },
+    input: ApproveClaimInput,
+    reviewerMemberId?: string,
   ): Promise<FeeClaim> {
-    const { data, error } = await supabase
-      .from('fee_claims')
-      .select('*')
-      .eq('claim_id', claimId)
-      .single();
+    const c = await fetchClaim(claimId);
+    if (c.status !== 'pending') throw new Error(ALREADY_REVIEWED_BN);
 
-    if (error || !data) throw new Error('This claim is no longer pending.');
-    const c = mapFeeClaim(data);
-    if (c.status !== 'pending') throw new Error('This claim is no longer pending.');
-
-    // Self-approval প্রতিরোধ: reviewer নিজেই claim-er member হলে (কেউ না হোক) approve করা যাবে না
-    if (reviewer?.memberId && reviewer.memberId === c.memberId) {
-      throw new Error('You cannot approve your own claim. Another admin must approve it.');
+    // Self-approval প্রতিরোধ: reviewer নিজেই claim-এর member হলে approve করা যাবে না
+    if (reviewerMemberId && reviewerMemberId === c.memberId) {
+      throw new Error('নিজের দাবি নিজে অনুমোদন করা যাবে না। অন্য admin-কে অনুমোদন করতে বলুন।');
     }
+    if (!input.collectorMemberUuid) throw new Error('কালেক্টর বাছাই করুন।');
 
-    // Same receipt/transaction ID format as Contribution Entry (from Settings → Collection)
-    const { data: settingsData } = await supabase.from('somity_settings').select('collection').single();
-    const cfg = settingsData?.collection;
-
-    // Amount is typed by the client, so verify it against Settings
-    const fee = await memberDueService.getMemberMonthlyFee(c.memberId);
-    if (c.totalAmount !== fee * c.months.length || c.months.some((m) => m.amount !== fee)) {
-      throw new Error(`Amount mismatch: expected ${fee * c.months.length}. Reject this claim.`);
+    // পরিমাণ যাচাই: সব মাসের পরিমাণ এক হতে হবে এবং মোট = মাসগুলোর যোগফল।
+    // (আজকের fee-র সাথে মেলানো হয় না — fee বদলে গেলে পুরনো দাবি আটকে যেত।)
+    if (!c.months.length) throw new Error('দাবিতে কোনো মাস নেই। দাবিটি প্রত্যাখ্যান করুন।');
+    const amountPerMonth = Number(c.months[0].amount);
+    if (!(amountPerMonth > 0) || c.months.some((m) => Number(m.amount) !== amountPerMonth)) {
+      throw new Error('দাবির মাসগুলোর পরিমাণ এক নয়। দাবিটি প্রত্যাখ্যান করে আবার জমা দিতে বলুন।');
+    }
+    const monthsTotal = c.months.reduce((s, m) => s + Number(m.amount), 0);
+    if (Math.abs(monthsTotal - c.totalAmount) > 0.01) {
+      throw new Error('দাবির মোট পরিমাণ মাসগুলোর যোগফলের সাথে মেলে না। দাবিটি প্রত্যাখ্যান করুন।');
     }
     if (c.method === 'cash' && !c.collectorConfirmed) {
-      throw new Error('The collector has not confirmed this cash yet.');
+      throw new Error('কালেক্টর এখনো নগদ টাকা পাওয়ার কথা নিশ্চিত করেননি। আগে নিশ্চিত করুন, তারপর অনুমোদন দিন।');
     }
-    const name = c.collectorName?.trim();
-    const collector = cfg?.collectorSettings?.collectors?.find(
-      (x: any) => x.memberName?.trim().toLowerCase() === name?.toLowerCase());
 
-    const res = await contributionService.addFeePayment({
-      ...toFeePaymentRequest(c),
-      receiptPrefix: cfg?.receiptPrefix || 'RCPT-',
-      receiptFooter: cfg?.receiptFooter || '',
-      collectorId: c.method === 'cash' ? collector?.id || name : undefined,
-      collectorName: c.method === 'cash' ? collector?.memberName || name : undefined,
-      collectorMemberId: c.method === 'cash' ? collector?.memberId : undefined,
-      enteredById: reviewer?.id,
-      enteredByMemberId: reviewer?.memberId,
-      enteredByName: reviewerName,
-    });
+    // Destination method অনুযায়ী নির্দিষ্ট (RPC-ও একই নিয়ম যাচাই করে)
+    let destinationType: DestinationType;
+    let destinationBankAccountId: string | null = null;
+    if (c.method === 'cash') {
+      destinationType = 'collector_cash';
+    } else if (isMobileWallet(c.method)) {
+      destinationType = 'mobile_wallet';
+    } else {
+      if (input.destinationType !== 'somity_bank' && input.destinationType !== 'collector_bank') {
+        throw new Error('টাকা কোথায় জমা হয়েছে বাছাই করুন — সমিতির ব্যাংক নাকি কালেক্টরের ব্যাংক।');
+      }
+      if (!input.destinationBankAccountId) throw new Error('ব্যাংক অ্যাকাউন্ট বাছাই করুন।');
+      destinationType = input.destinationType;
+      destinationBankAccountId = input.destinationBankAccountId;
+    }
 
-    const patch = { status: 'approved' as const, receiptId: res.receiptId, reviewedBy: reviewerName, reviewedAt: new Date().toISOString() };
+    const feeMonths = c.months.map((m) => {
+      const idx = monthIdx(m.month);
+      if (idx < 0) throw new Error(`দাবির মাস চেনা যায়নি (${m.month})। দাবিটি প্রত্যাখ্যান করুন।`);
+      return monthKey(m.year, idx);
+    }).sort();
 
-    const { error: updateError } = await supabase
-      .from('fee_claims')
-      .update(patch)
-      .eq('claim_id', claimId);
+    const options = await loadContributionEntryOptions();
+    if (options.migrationMissing) throw new Error(CONTRIBUTION_V2_SQL_BANNER_BN);
+    if (!options.collectors.some((x) => x.memberUuid === input.collectorMemberUuid)) {
+      throw new Error('বাছাই করা কালেক্টর Settings-এর সক্রিয় কালেক্টর তালিকায় নেই। Settings > Collectors থেকে যোগ করে Save করুন।');
+    }
 
-    if (updateError) throw updateError;
-    return { ...c, ...patch };
+    const batchId = await deterministicBatchId(c.id);
+    const receiptNumber =
+      `${options.receiptPrefix}${c.paymentDate.replace(/-/g, '')}-${batchId.slice(0, 6).toUpperCase()}`;
+
+    try {
+      await recordContributionBatch({
+        memberId: c.memberId,
+        feeMonths,
+        amountPerMonth,
+        paymentDate: c.paymentDate,
+        collectorMemberUuid: input.collectorMemberUuid,
+        paymentMethod: c.method,
+        destinationType,
+        destinationBankAccountId,
+        paymentReference: c.transactionRef,
+        notes: `Member claim ${c.claimId}${c.note ? ` — ${c.note}` : ''}`,
+        batchId,
+        receiptNumber,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '';
+      if (/আগেই জমা আছে/.test(msg)) {
+        throw new Error('এই মাসের ফি আগেই জমা আছে — একই মাসে দুইবার জমা হবে না। দাবিটি pending-ই আছে; যাচাই করে প্রত্যাখ্যান করুন।');
+      }
+      throw e;
+    }
+
+    const authUid = await requireAuthUid();
+    return updatePendingClaim(
+      claimId,
+      {
+        status: 'approved',
+        receipt_id: receiptNumber,
+        reviewed_by: authUid,
+        reviewed_at: new Date().toISOString(),
+      },
+      `চাঁদা জমা হয়ে গেছে (রসিদ ${receiptNumber}), কিন্তু দাবির অবস্থা হালনাগাদ হয়নি — হয়তো অন্য কেউ ইতিমধ্যে যাচাই করেছেন। পেজটি আবার লোড করে দেখুন।`,
+    );
   },
 
-  async rejectClaim(claimId: string, reason: string, reviewerName: string): Promise<FeeClaim> {
-    if (!reason.trim()) throw new Error('Enter a rejection reason.');
-    const { data, error } = await supabase
-      .from('fee_claims')
-      .select('*')
-      .eq('claim_id', claimId)
-      .single();
+  async rejectClaim(claimId: string, reason: string, reviewerMemberId?: string): Promise<FeeClaim> {
+    if (!reason.trim()) throw new Error('প্রত্যাখ্যানের কারণ লিখুন।');
+    const c = await fetchClaim(claimId);
+    if (c.status !== 'pending') throw new Error(ALREADY_REVIEWED_BN);
+    if (reviewerMemberId && reviewerMemberId === c.memberId) {
+      throw new Error('নিজের দাবি নিজে প্রত্যাখ্যান করা যাবে না। অন্য admin-কে যাচাই করতে বলুন।');
+    }
 
-    if (error || !data) throw new Error('This claim is no longer pending.');
-    const c = mapFeeClaim(data);
-    if (c.status !== 'pending') throw new Error('This claim is no longer pending.');
-
-    const patch = { status: 'rejected' as const, rejectReason: reason.trim(), reviewedBy: reviewerName, reviewedAt: new Date().toISOString() };
-
-    const { error: updateError } = await supabase
-      .from('fee_claims')
-      .update(patch)
-      .eq('claim_id', claimId);
-
-    if (updateError) throw updateError;
-    return { ...c, ...patch };
+    const authUid = await requireAuthUid();
+    return updatePendingClaim(
+      claimId,
+      {
+        status: 'rejected',
+        reject_reason: reason.trim(),
+        reviewed_by: authUid,
+        reviewed_at: new Date().toISOString(),
+      },
+      ALREADY_REVIEWED_BN,
+    );
   },
 
   async getStats(filter: Pick<ClaimListFilter, 'collectorName'> = {}): Promise<ClaimStats> {
@@ -337,45 +525,21 @@ export const claimService = {
   },
 
   async confirmCashReceived(claimId: string, collectorName: string): Promise<FeeClaim> {
-    const { data, error } = await supabase
-      .from('fee_claims')
-      .select('*')
-      .eq('claim_id', claimId)
-      .single();
+    const c = await fetchClaim(claimId);
+    if (c.status !== 'pending') throw new Error(ALREADY_REVIEWED_BN);
+    if (c.method !== 'cash') throw new Error('শুধু নগদ (cash) দাবির টাকা পাওয়ার কথা নিশ্চিত করা যায়।');
 
-    if (error || !data) throw new Error('This claim is no longer pending.');
-    const c = mapFeeClaim(data);
-    if (c.status !== 'pending') throw new Error('This claim is no longer pending.');
-    if (c.method !== 'cash') throw new Error('Only cash claims can be confirmed.');
-
-    const patch = {
-      collectorConfirmed: true,
-      collectorConfirmedBy: collectorName,
-      collectorConfirmedAt: new Date().toISOString()
-    };
-
-    const { error: updateError } = await supabase
-      .from('fee_claims')
-      .update(patch)
-      .eq('claim_id', claimId);
-
-    if (updateError) throw updateError;
-    return { ...c, ...patch };
+    return updatePendingClaim(
+      claimId,
+      {
+        collector_confirmed: true,
+        // collector_confirmed_by varchar কলাম — নিশ্চিতকারীর নামই বসে
+        collector_confirmed_by: collectorName,
+        collector_confirmed_at: new Date().toISOString(),
+      },
+      'নিশ্চিত করা যায়নি — হয়তো দাবিটি ইতিমধ্যে যাচাই হয়ে গেছে, অথবা আপনার অনুমতি নেই। পেজটি আবার লোড করে দেখুন।',
+    );
   },
 };
-
-/** Approve এর সময় existing contributionService.addFeePayment() এর input বানায়। */
-export const toFeePaymentRequest = (c: FeeClaim): FeePaymentRequest => ({
-  memberId: c.memberId,
-  memberName: c.memberName,
-  months: c.months as FeePaymentRequest['months'],
-  totalAmount: c.totalAmount,
-  paymentType: c.method as FeePaymentRequest['paymentType'],
-  paymentDate: c.paymentDate,
-  referenceNo: c.transactionRef,
-  remarks: `Member claim ${c.claimId}${c.note ? ` — ${c.note}` : ''}`,
-  depositorName: c.memberName,
-  depositorId: c.memberId,
-});
 
 export default claimService;
