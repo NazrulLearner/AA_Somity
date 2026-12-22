@@ -14,6 +14,63 @@ import { bankTransactionService } from '../../bank-transactions';
 import type { CreateBankTransactionRequest } from '../../../types/bankTransactions';
 
 export { memberDueService } from './memberDueService';
+import { getContributionHistory, type ContributionHistoryRow } from './contributionEntryService';
+
+// Real contributions rows (snake_case, one row per fee month) mapped to the
+// legacy FeeTransaction shape Overview/Reports/Receipt still consume.
+// Previously raw rows were spread as-is, so memberName/receiptId/payType
+// were undefined and pages crashed on .toLowerCase().
+const mapHistoryRowToFeeTransaction = (r: ContributionHistoryRow): FeeTransaction => {
+  const [year, month] = (r.feeMonth ?? '').split('-').map(Number);
+  return {
+    id: r.id,
+    amount: r.amount,
+    feeAmount: r.amount,
+    balanceDue: 0,
+    collectionStatus: 'collected',
+    status: r.status === 'completed' ? 'paid' : r.status,
+    payType: r.paymentMethod ?? 'cash',
+    feeType: 'monthly',
+    isAdvancePayment: false,
+    isPartialPayment: false,
+    remarks: r.notes,
+    createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
+    updatedAt: null,
+    paymentDate: r.date ? new Date(r.date) : undefined,
+    paymentPeriod: r.feeMonth ?? '',
+    receiptId: r.receiptNumber ?? r.id,
+    receiptFooter: '',
+    referenceNo: r.paymentReference,
+    transferReference: r.paymentReference,
+    memberId: r.memberNumber || r.memberId,
+    memberName: r.memberName,
+    memberShare: 0,
+    collectorId: null,
+    collectorMemberId: r.collectorMemberNumber,
+    collectorName: r.collectorName,
+    enteredById: r.enteredById ?? '',
+    enteredByMemberId: '',
+    enteredByName: '',
+    paymentMethod: r.paymentMethod ?? 'cash',
+    paymentReferenceNo: r.paymentReference,
+    depositBankName: r.destinationBankLabel,
+    depositDate: null,
+    depositorName: r.collectorName,
+    depositorId: r.collectorMemberNumber,
+    depositReference: r.paymentReference,
+    depositStatus: r.destinationType ?? 'collector_cash',
+    feeMonthFrom: r.feeMonth ?? '',
+    feeMonthTo: r.feeMonth ?? '',
+    feeYearFrom: year || 0,
+    feeYearTo: year || 0,
+    month: month || '',
+    monthsPaid: 1,
+    paidMonths: month ? [month] : [],
+    paidYears: year ? [year] : [],
+    paidMonthsDetails: month && year ? [{ month, year }] : [],
+    advanceMonths: [],
+  } as unknown as FeeTransaction;
+};
 export { summaryService } from './summaryService';
 
 const CONTRIBUTIONS_TABLE = 'contributions';
@@ -311,22 +368,8 @@ export const feesService = {
 
   async getAllTransactions(limitCount: number = 100): Promise<FeeTransaction[]> {
     try {
-      const { data, error } = await supabase
-        .from(CONTRIBUTIONS_TABLE)
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(limitCount);
-
-      if (error) throw error;
-
-      return (data || []).map(doc => ({
-        id: doc.id,
-        ...doc,
-        createdAt: doc.created_at ? new Date(doc.created_at) : new Date(),
-        paymentDate: doc.payment_date ? new Date(doc.payment_date) : undefined,
-        updatedAt: doc.updated_at ? new Date(doc.updated_at) : undefined,
-        depositDate: doc.deposit_date ? new Date(doc.deposit_date) : undefined,
-      })) as FeeTransaction[];
+      const { rows } = await getContributionHistory(limitCount);
+      return rows.map(mapHistoryRowToFeeTransaction);
     } catch (error) {
       console.error('Error getting transactions:', error);
       return [];
@@ -335,23 +378,11 @@ export const feesService = {
 
   async getTransactionByReceiptId(receiptId: string): Promise<FeeTransaction | null> {
     try {
-      const { data, error } = await supabase
-        .from(CONTRIBUTIONS_TABLE)
-        .select('*')
-        .eq('receipt_id', receiptId)
-        .maybeSingle();
-
-      if (error) throw error;
-      if (!data) return null;
-
-      return {
-        id: data.id,
-        ...data,
-        createdAt: data.created_at ? new Date(data.created_at) : new Date(),
-        paymentDate: data.payment_date ? new Date(data.payment_date) : undefined,
-        updatedAt: data.updated_at ? new Date(data.updated_at) : undefined,
-        depositDate: data.deposit_date ? new Date(data.deposit_date) : undefined,
-      } as FeeTransaction;
+      const { rows } = await getContributionHistory(500);
+      const found = rows.find(
+        (r) => r.receiptNumber === receiptId || r.id === receiptId || r.batchId === receiptId,
+      );
+      return found ? mapHistoryRowToFeeTransaction(found) : null;
     } catch (error) {
       console.error('Error getting transaction by receipt ID:', error);
       return null;

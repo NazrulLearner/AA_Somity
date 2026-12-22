@@ -136,7 +136,7 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
       setShowAddModal(false);
       setSelectedMember(null);
       setSearchTerm('');
-      toast.success(`${selectedMember.fullName} কালেক্টর হিসেবে যোগ করা হয়েছে!`);
+      toast.success(`${selectedMember.fullName} কালেক্টর তালিকায় যোগ হয়েছে — উপরে Save Changes চাপলে সেভ হবে।`);
     } catch (error) {
       toast.error('কালেক্টর role update করতে ব্যর্থ');
       console.error(error);
@@ -165,7 +165,7 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
           },
         },
       });
-      toast.success(`${collector.memberName} কালেক্টর থেকে সরানো হয়েছে`);
+      toast.success(`${collector.memberName} তালিকা থেকে সরানো হয়েছে — উপরে Save Changes চাপলে সেভ হবে।`);
     } catch (error) {
       toast.error('কালেক্টর সরাতে ব্যর্থ');
       console.error(error);
@@ -205,7 +205,7 @@ const CollectorSettings: React.FC<CollectorSettingsProps> = ({ settings, updateS
             <Users className="h-5 w-5 text-indigo-600" />
             কালেক্টর সেটিংস
           </h3>
-          <p className="text-sm text-gray-500 mt-1">কে কে ফি সংগ্রহ করবে তা নির্ধারণ করুন</p>
+          <p className="text-sm text-gray-500 mt-1">কে কে ফি সংগ্রহ করবে তা নির্ধারণ করুন। বদল করার পর উপরে <strong>Save Changes</strong> চাপতে হবে, নাহলে Contribution Entry-তে এই তালিকা আসবে না।</p>
         </div>
         <button
           onClick={handleToggleEnabled}

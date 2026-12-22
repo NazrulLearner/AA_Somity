@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../../services/supabase/client';
 import { toast } from 'sonner';
-import { generateId } from '../../../utils/generators/systemCounter';
 
 export interface BankAccount {
   id?: string;
@@ -48,9 +47,9 @@ const fromSupabase = (row: any): BankAccount => ({
   notes: row.notes || '',
   ownerType: row.owner_type || 'somity',
   ownerId: row.owner_id || '',
-  collectorId: row.collector_id,
+  collectorId: row.collector_member_number || row.owner_id,
   collectorName: row.collector_name,
-  collectorMemberId: row.collector_member_id,
+  collectorMemberId: row.collector_member_number || row.owner_id,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   updatedBy: row.updated_by
@@ -87,12 +86,12 @@ const checkAccountHasBalance = async (accountId: string): Promise<boolean> => {
   try {
     const { data } = await supabase
       .from('bank_accounts')
-      .select('balance, current_balance')
+      .select('current_balance')
       .eq('id', accountId)
       .single();
 
     if (data) {
-      const balance = data.balance ?? data.current_balance ?? 0;
+      const balance = data.current_balance ?? 0;
       return balance > 0;
     }
     return false;
@@ -125,17 +124,8 @@ const checkDuplicateAccountNumber = async (accountNumber: string, excludeId?: st
 export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?: string) => {
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [loading, setLoading] = useState(true);
-  const [currentUser, setCurrentUser] = useState<string>('system');
-
-  useEffect(() => {
-    try {
-      const auth = localStorage.getItem('user');
-      if (auth) {
-        const user = JSON.parse(auth);
-        setCurrentUser(user.uid || user.email || 'unknown');
-      }
-    } catch (e) {}
-  }, []);
+  const getCurrentUserId = async (): Promise<string | null> =>
+    (await supabase.auth.getUser()).data.user?.id ?? null;
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -146,7 +136,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
         .eq('owner_type', ownerType);
 
       if (ownerType === 'collector' && collectorId) {
-        query = query.eq('collector_id', collectorId);
+        query = query.or(`collector_member_number.eq.${collectorId},owner_id.eq.${collectorId}`);
       }
 
       const { data, error } = await query.order('id', { ascending: true });
@@ -169,31 +159,41 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
     }
 
     try {
-      const counterName = ownerType === 'somity' ? 'bank_accounts_somity' : 'bank_accounts_collector';
-      const accountId = await generateId(counterName);
+      const accountId = crypto.randomUUID();
       const now = new Date().toISOString();
+      const uid = await getCurrentUserId();
+      // Collector linkage: Settings keys collectors by member_number;
+      // resolve to members.id for the FK column (v2 SQL).
+      let collectorMemberUuid: string | null = null;
+      const collectorNumber = data.collectorMemberId || data.collectorId || null;
+      if (data.ownerType === 'collector' && collectorNumber) {
+        const { data: member } = await supabase
+          .from('members').select('id').eq('member_number', collectorNumber).maybeSingle();
+        collectorMemberUuid = member?.id ?? null;
+      }
 
       const newAccount = {
         id: accountId,
-        account_name: data.accountName,
+        name: data.accountName,
         account_number: data.accountNumber,
         bank_name: data.bankName,
         branch_name: data.branchName || null,
+        type: data.ownerType,
         account_type: data.accountType,
         is_active: true,
-        balance: data.balance || data.openingBalance || 0,
+        current_balance: data.balance || data.openingBalance || 0,
         opening_balance: data.openingBalance || 0,
         routing_number: data.routingNumber || null,
         swift_code: data.swiftCode || null,
         notes: data.notes || null,
         owner_type: data.ownerType,
         owner_id: data.ownerId,
-        collector_id: data.collectorId || null,
+        collector_member_id: collectorMemberUuid,
         collector_name: data.collectorName || null,
-        collector_member_id: data.collectorMemberId || null,
+        collector_member_number: collectorNumber,
         created_at: now,
         updated_at: now,
-        created_by: currentUser
+        created_by: uid
       };
 
       const { error } = await supabase
@@ -203,7 +203,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       if (error) throw error;
 
       await loadAccounts();
-      toast.success(`ব্যাংক অ্যাকাউন্ট যোগ করা হয়েছে! ID: ${accountId}`);
+      toast.success('ব্যাংক অ্যাকাউন্ট যোগ করা হয়েছে!');
       return accountId;
     } catch (error) {
       console.error('Error adding account:', error);
@@ -227,10 +227,10 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
 
       const updateData: any = {
         updated_at: new Date().toISOString(),
-        updated_by: currentUser
+        updated_by: await getCurrentUserId()
       };
 
-      if (data.accountName !== undefined) updateData.account_name = data.accountName;
+      if (data.accountName !== undefined) updateData.name = data.accountName;
       if (data.accountNumber !== undefined) updateData.account_number = data.accountNumber;
       if (data.bankName !== undefined) updateData.bank_name = data.bankName;
       if (data.branchName !== undefined) updateData.branch_name = data.branchName;
@@ -238,7 +238,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       if (data.routingNumber !== undefined) updateData.routing_number = data.routingNumber;
       if (data.swiftCode !== undefined) updateData.swift_code = data.swiftCode;
       if (data.notes !== undefined) updateData.notes = data.notes;
-      if (data.balance !== undefined) updateData.balance = data.balance;
+      if (data.balance !== undefined) updateData.current_balance = data.balance;
       if (data.isActive !== undefined) updateData.is_active = data.isActive;
 
       const { error } = await supabase
@@ -268,7 +268,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
         .update({
           is_active: !account.isActive,
           updated_at: new Date().toISOString(),
-          updated_by: currentUser
+          updated_by: await getCurrentUserId()
         })
         .eq('id', accountId);
 
