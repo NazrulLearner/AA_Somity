@@ -5,14 +5,14 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { claimService } from '../services/claimService';
+import { claimService, type ClaimPayInfo } from '../services/claimService';
 import { contributionPermissions } from '../permissions';
 import {
   ClaimMonthStep, ClaimPaymentStep, ClaimReviewStep, ClaimStepper, ClaimSuccess, ClaimSummaryAside,
 } from '../components/claim';
 import type { ClaimableMonth, ClaimFormValues, FeeClaim } from '../types/claims';
 import { CLAIM_FORM_INITIAL } from '../types/claims';
-import { validateClaimPayment } from '../utils/claimHelpers';
+import { PAY_INFO_MISSING_BN, isMobileWallet, validateClaimPayment } from '../utils/claimHelpers';
 
 const ClaimFee: React.FC = () => {
   const navigate = useNavigate();
@@ -28,6 +28,8 @@ const ClaimFee: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [payInfo, setPayInfo] = useState<ClaimPayInfo | null>(null);
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [created, setCreated] = useState<FeeClaim | null>(null);
 
   const allowed = !!userData && contributionPermissions.canClaimContribution.includes(userData.role);
@@ -38,7 +40,13 @@ const ClaimFee: React.FC = () => {
     try {
       const info = await claimService.getMemberFeeInfo(memberId);
       setMemberName(info.memberName);
-      const list = await claimService.getClaimableMonths(memberId, info.monthlyFee);
+      const [list, info2] = await Promise.all([
+        claimService.getClaimableMonths(memberId, info.monthlyFee),
+        claimService.getClaimPayInfo().catch(() => ({
+          walletAccounts: { bikash: '', nogod: '', rocket: '' }, somityBank: null, collectors: [],
+        })),
+      ]);
+      setPayInfo(info2);
       setMonths(list);
       setSelected(new Set(list.filter((m) => m.kind === 'due').map((m) => m.key))); // বকেয়া মাস আগে থেকে বাছাই
     } catch {
@@ -66,17 +74,34 @@ const ClaimFee: React.FC = () => {
     setErrors({});
   };
 
+  // Pay-to তথ্য Settings-এ না থাকলে ওই পদ্ধতিতে দাবি জমা বন্ধ (ভুয়া নম্বর নয়)
+  const payInfoError = (): string | null => {
+    if (!payInfo) return 'তথ্য লোড হচ্ছে, একটু অপেক্ষা করুন';
+    if (isMobileWallet(values.method) && !payInfo.walletAccounts[values.method as 'bikash' | 'nogod' | 'rocket']) {
+      return PAY_INFO_MISSING_BN;
+    }
+    if (values.method === 'bank' && !payInfo.somityBank) return PAY_INFO_MISSING_BN;
+    if (values.method === 'cash' && !payInfo.collectors.some((c) => c.name === values.collectorName)) {
+      return 'Settings-এর তালিকা থেকে কালেক্টর বাছাই করুন';
+    }
+    return null;
+  };
+
   const next = () => {
     if (step === 1 && total === 0) return toast.error('অন্তত একটি মাস বাছাই করুন');
     if (step === 2) {
       const e = validateClaimPayment(values);
       setErrors(e);
       if (Object.keys(e).length) return toast.error('তথ্যে ভুল আছে, লাল চিহ্নিত ঘর দেখুন');
+      const payErr = payInfoError();
+      if (payErr) return toast.error(payErr);
     }
     setStep((s) => s + 1);
   };
 
   const submit = async () => {
+    const payErr = payInfoError();
+    if (payErr) return toast.error(payErr);
     setSubmitting(true);
     try {
       const claim = await claimService.submitClaim({
@@ -89,7 +114,7 @@ const ClaimFee: React.FC = () => {
         bankName: values.bankName || undefined,
         collectorName: values.collectorName || undefined,
         paymentDate: values.paymentDate,
-        proofName: values.proofName || undefined,
+        proofFile,
         note: values.note || undefined,
       });
       setCreated(claim);
@@ -102,7 +127,7 @@ const ClaimFee: React.FC = () => {
   };
 
   const restart = () => {
-    setCreated(null); setStep(1); setValues(CLAIM_FORM_INITIAL); setAgreed(false); load();
+    setCreated(null); setStep(1); setValues(CLAIM_FORM_INITIAL); setAgreed(false); setProofFile(null); load();
   };
 
   if (!allowed) {
@@ -130,7 +155,7 @@ const ClaimFee: React.FC = () => {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
             {step === 1 && <ClaimMonthStep months={months} loading={loading} selected={selected} onToggle={toggle} />}
-            {step === 2 && <ClaimPaymentStep values={values} errors={errors} total={total} onChange={patch} />}
+            {step === 2 && <ClaimPaymentStep values={values} errors={errors} total={total} payInfo={payInfo} proofFile={proofFile} onProofFile={setProofFile} onChange={patch} />}
             {step === 3 && <ClaimReviewStep values={values} monthsText={monthsText} total={total} agreed={agreed} onAgree={setAgreed} />}
             {step === 4 && created && (
               <ClaimSuccess claim={created} monthsText={monthsText}

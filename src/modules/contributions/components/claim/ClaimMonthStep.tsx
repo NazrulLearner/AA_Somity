@@ -13,7 +13,6 @@ interface Props {
 
 const TAG: Record<ClaimableMonth['kind'], { label: string; cls: string }> = {
   due: { label: 'বকেয়া', cls: 'bg-amber-100 text-amber-800' },
-  advance: { label: 'অগ্রিম', cls: 'bg-gray-100 text-gray-700' },
   claimed: { label: 'দাবি জমা আছে', cls: 'bg-blue-100 text-blue-700' },
 };
 
@@ -21,7 +20,7 @@ const ClaimMonthStep: React.FC<Props> = ({ months, loading, selected, onToggle }
   <section className="rounded-2xl border border-gray-100 bg-white p-5 sm:p-6 shadow-sm">
     <h2 className="text-lg font-bold text-gray-900">কোন মাসের ফি জমা দিয়েছেন?</h2>
     <p className="mt-1 mb-4 text-sm text-gray-500">
-      বকেয়া মাস আগে থেকেই বাছাই করা আছে। অগ্রিম দিলে পরের মাসও যোগ করুন।
+      বকেয়া মাস আগে থেকেই বাছাই করা আছে। শুধু বকেয়া ও চলতি মাসের দাবি করা যাবে — ভবিষ্যতের মাসের ফি এখন দাবি করা যাবে না।
     </p>
 
     {loading ? (
@@ -58,7 +57,7 @@ const ClaimMonthStep: React.FC<Props> = ({ months, loading, selected, onToggle }
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold text-gray-900">{m.monthBn} {toBn(m.year)}</span>
                 <span className="block text-xs text-gray-500">
-                  {locked ? `${m.claimId} · যাচাই চলছে` : m.kind === 'advance' ? 'আগাম পরিশোধ' : 'মাসিক ফি'}
+                  {locked ? `${m.claimId} · যাচাই চলছে` : 'মাসিক ফি'}
                 </span>
               </span>
               <span className="font-bold text-gray-900">{money(m.amount)}</span>

@@ -1,437 +1,327 @@
-// src/pages/fees/FeesHistory.tsx
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '../../../app/providers/AuthProvider';
-import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
-import { useNavigate } from 'react-router-dom';
-import { feesService } from '../services/contributionService';
-import { formatDateWithFormat } from '../../../utils/formatters/dateFormatter';
-import { formatCurrencyWithSettings } from '../../../utils/formatters/currencyFormatter';
-
-import { 
-  Search, Eye, Loader2, 
-  Edit, Trash2, AlertCircle, X
+// src/modules/contributions/pages/ContributionHistory.tsx
+// ফি জমার ইতিহাস v2 — আসল contributions row পড়ে (member/collector/bank
+// joinসহ)। আগের পেজ পুরোনো camelCase FeeTransaction shape আশা করত
+// (memberName/receiptId/payType...), কিন্তু DB row snake_case, তাই
+// filter-এ t.memberName.toLowerCase() crash করে পেজ খুলত না।
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle, CalendarDays, Download, HandCoins, History,
+  Landmark, Loader2, Plus, Search, UserRound, Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { FeeTransaction } from '../../../types';
-import type { DateFormatType } from '../../../utils/formatters/dateFormatter';
+import {
+  CONTRIBUTION_V2_SQL_BANNER_BN,
+  DESTINATION_LABELS,
+  PAYMENT_METHOD_LABELS,
+  getContributionHistory,
+  type ContributionHistoryRow,
+  type DestinationType,
+  type PaymentMethod,
+} from '../services/contributionEntryService';
 
-// Edit Transaction Modal Component
-interface EditTransactionModalProps {
-  transaction: FeeTransaction;
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
+const BN_MONTHS = [
+  'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+  'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
+];
+const fmtBDT = (n: number) => `৳${Math.round(n || 0).toLocaleString('en-US')}`;
+const monthLabelBn = (ym: string | null): string => {
+  if (!ym) return '—';
+  const [y, m] = ym.split('-').map(Number);
+  return m >= 1 && m <= 12 ? `${BN_MONTHS[m - 1]} ${y}` : ym;
+};
+const dateLabel = (iso: string | null): string => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('bn-BD');
+};
+const statusLabel = (s: string): string =>
+  ({ completed: 'সম্পন্ন', pending: 'অপেক্ষমাণ', cancelled: 'বাতিল', reversed: 'ফেরত' } as Record<string, string>)[s] ?? s;
+
+const selectCls =
+  'w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200';
+
+function downloadCsv(rows: ContributionHistoryRow[]) {
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const header = [
+    'তারিখ', 'রসিদ নং', 'সদস্য', 'সদস্য নং', 'মাস', 'টাকা', 'কালেক্টর',
+    'কালেক্টর নং', 'Payment method', 'জমার জায়গা', 'ব্যাংক', 'রেফারেন্স', 'অবস্থা', 'নোট',
+  ];
+  const lines = rows.map((r) => [
+    r.date ?? '', r.receiptNumber ?? '', r.memberName, r.memberNumber,
+    monthLabelBn(r.feeMonth), r.amount, r.collectorName ?? '',
+    r.collectorMemberNumber ?? '',
+    r.paymentMethod ? PAYMENT_METHOD_LABELS[r.paymentMethod] : '',
+    r.destinationType ? DESTINATION_LABELS[r.destinationType] : '',
+    r.destinationBankLabel ?? '', r.paymentReference ?? '',
+    statusLabel(r.status), r.notes ?? '',
+  ].map(esc).join(','));
+  const blob = new Blob(['\ufeff' + [header.map(esc).join(','), ...lines].join('\n')],
+    { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `contribution-history-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
-const EditTransactionModal: React.FC<EditTransactionModalProps> = ({ 
-  transaction, 
-  isOpen, 
-  onClose, 
-  onSuccess 
-}) => {
-  const [remarks, setRemarks] = useState(transaction.remarks || '');
-  const [referenceNo, setReferenceNo] = useState(transaction.referenceNo || '');
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    
-    try {
-      // Update transaction in Supabase
-      await feesService.updateTransaction(transaction.id, {
-        remarks,
-        referenceNo
-      });
-      toast.success('লেনদেন আপডেট করা হয়েছে!');
-      onSuccess();
-      onClose();
-    } catch (error) {
-      console.error('Error updating transaction:', error);
-      toast.error('আপডেট করতে সমস্যা হয়েছে');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
-        <div className="flex justify-between items-center p-4 border-b">
-          <h2 className="text-lg font-semibold">লেনদেন এডিট</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <form onSubmit={handleSubmit} className="p-4 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">রসিদ নম্বর</label>
-            <input
-              type="text"
-              value={transaction.receiptId}
-              disabled
-              className="w-full px-3 py-2 bg-gray-100 border rounded-lg"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">সদস্য</label>
-            <input
-              type="text"
-              value={transaction.memberName}
-              disabled
-              className="w-full px-3 py-2 bg-gray-100 border rounded-lg"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">ট্রানজেকশন আইডি</label>
-            <input
-              type="text"
-              value={referenceNo}
-              onChange={(e) => setReferenceNo(e.target.value)}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"
-              placeholder="ট্রানজেকশন আইডি"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">মন্তব্য</label>
-            <textarea
-              value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
-              rows={2}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"
-              placeholder="মন্তব্য"
-            />
-          </div>
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2 border rounded-lg text-gray-700 hover:bg-gray-50"
-            >
-              বাতিল
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-            >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : 'সংরক্ষণ করুন'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-};
-
-// Delete Confirmation Modal
-const DeleteConfirmModal: React.FC<{
-  transaction: FeeTransaction | null;
-  isOpen: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-  loading: boolean;
-}> = ({ transaction, isOpen, onClose, onConfirm, loading }) => {
-  if (!isOpen || !transaction) return null;
-
-  return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
-        <div className="p-6">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="bg-red-100 p-2 rounded-full">
-              <AlertCircle className="h-6 w-6 text-red-600" />
-            </div>
-            <h2 className="text-xl font-semibold">লেনদেন ডিলিট করুন</h2>
-          </div>
-          <p className="text-gray-600 mb-4">
-            আপনি কি নিশ্চিত যে এই লেনদেনটি ডিলিট করতে চান?
-          </p>
-          <div className="bg-gray-50 p-3 rounded-lg mb-4">
-            <p className="text-sm"><strong>রসিদ নম্বর:</strong> {transaction.receiptId}</p>
-            <p className="text-sm"><strong>সদস্য:</strong> {transaction.memberName}</p>
-            <p className="text-sm"><strong>পরিমাণ:</strong> {formatCurrencyWithSettings(transaction.feeAmount)}</p>
-            <p className="text-sm"><strong>তারিখ:</strong> {new Date(transaction.createdAt).toLocaleDateString()}</p>
-          </div>
-          <p className="text-sm text-red-600 mb-4">
-            ⚠️ সতর্কতা: এই কাজটি পূর্বাবস্থায় ফেরানো যাবে না!
-          </p>
-          <div className="flex gap-3">
-            <button
-              onClick={onClose}
-              className="flex-1 px-4 py-2 border rounded-lg text-gray-700 hover:bg-gray-50"
-            >
-              বাতিল
-            </button>
-            <button
-              onClick={onConfirm}
-              disabled={loading}
-              className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
-            >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : 'ডিলিট করুন'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const FeesHistory: React.FC = () => {
-  const { userData } = useAuth();
-  const navigate = useNavigate();
-  const [transactions, setTransactions] = useState<FeeTransaction[]>([]);
+const ContributionHistory: React.FC = () => {
+  const [rows, setRows] = useState<ContributionHistoryRow[]>([]);
+  const [migrationMissing, setMigrationMissing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedTransaction, setSelectedTransaction] = useState<FeeTransaction | null>(null);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
+  const [collectorFilter, setCollectorFilter] = useState('');
+  const [methodFilter, setMethodFilter] = useState<'' | PaymentMethod>('');
+  const [destinationFilter, setDestinationFilter] = useState<'' | DestinationType>('');
 
   useEffect(() => {
-    fetchTransactions();
+    let alive = true;
+    (async () => {
+      try {
+        const res = await getContributionHistory(500);
+        if (!alive) return;
+        setRows(res.rows);
+        setMigrationMissing(res.migrationMissing);
+      } catch (err: any) {
+        console.error('contribution history load failed:', err);
+        if (alive) {
+          setError(err?.message || 'ইতিহাস লোড করতে ব্যর্থ হয়েছে।');
+          toast.error('লেনদেন ইতিহাস লোড করতে ব্যর্থ');
+        }
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
   }, []);
 
-  const fetchTransactions = async () => {
-    try {
-      setLoading(true);
-      // Single somity data!
-      const data = await feesService.getAllTransactions(500);
-      setTransactions(data);
-    } catch (error) {
-      console.error('Error fetching transactions:', error);
-      toast.error('লেনদেন ইতিহাস লোড করতে ব্যর্থ');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!selectedTransaction) return;
-    
-    setDeleteLoading(true);
-    try {
-      // Single somity data!
-      await feesService.deleteTransaction(
-        selectedTransaction.id,
-        selectedTransaction.memberId,
-        selectedTransaction.feeAmount
-      );
-      
-      toast.success('লেনদেন ডিলিট করা হয়েছে!');
-      setShowDeleteModal(false);
-      setSelectedTransaction(null);
-      await fetchTransactions();
-    } catch (error) {
-      console.error('Error deleting transaction:', error);
-      toast.error('ডিলিট করতে সমস্যা হয়েছে');
-    } finally {
-      setDeleteLoading(false);
-    }
-  };
-
-  const handleEdit = (transaction: FeeTransaction) => {
-    setSelectedTransaction(transaction);
-    setShowEditModal(true);
-  };
-
-  const handleViewReceipt = (transaction: FeeTransaction) => {
-    navigate(`/contributions/receipt/${transaction.receiptId}`);
-  };
-
-  const filteredTransactions = transactions.filter(t =>
-    t.memberName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.memberId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.receiptId.toLowerCase().includes(searchTerm.toLowerCase())
+  const monthOptions = useMemo(
+    () => [...new Set(rows.map((r) => r.feeMonth).filter(Boolean) as string[])].sort().reverse(),
+    [rows],
   );
+  const collectorOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    rows.forEach((r) => {
+      if (r.collectorName) {
+        map.set(r.collectorMemberNumber ?? r.collectorName,
+          `${r.collectorName}${r.collectorMemberNumber ? ` (নং ${r.collectorMemberNumber})` : ''}`);
+      }
+    });
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows]);
 
-  const { settings } = useSomitySettings();
-  const dateFormat = (settings?.financial?.dateFormat as DateFormatType) || 'DD/MM/YYYY';
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (monthFilter && r.feeMonth !== monthFilter) return false;
+      if (collectorFilter && (r.collectorMemberNumber ?? r.collectorName) !== collectorFilter) return false;
+      if (methodFilter && r.paymentMethod !== methodFilter) return false;
+      if (destinationFilter && r.destinationType !== destinationFilter) return false;
+      if (!q) return true;
+      return [r.memberName, r.memberNumber, r.receiptNumber ?? '', r.collectorName ?? '',
+              r.paymentReference ?? '', r.destinationBankLabel ?? '']
+        .some((v) => v.toLowerCase().includes(q));
+    });
+  }, [rows, search, monthFilter, collectorFilter, methodFilter, destinationFilter]);
 
-  const formatDate = (date: any) => {
-    return formatDateWithFormat(date, dateFormat);
-  };
-
-  const getTransactionDate = (transaction: FeeTransaction) => {
-    return transaction.paymentDate || transaction.createdAt;
-  };
-
-  // Only admin can edit/delete
-  const canEditDelete = userData?.role === 'admin' || userData?.role === 'super_admin';
+  const completed = filtered.filter((r) => r.status === 'completed');
+  const total = completed.reduce((s, r) => s + r.amount, 0);
+  const thisMonthKey = new Date().toISOString().slice(0, 7);
+  const thisMonthTotal = rows
+    .filter((r) => r.status === 'completed' && (r.date ?? '').slice(0, 7) === thisMonthKey)
+    .reduce((s, r) => s + r.amount, 0);
+  const batchCount = new Set(filtered.map((r) => r.batchId ?? r.id)).size;
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+      <div className="flex h-64 items-center justify-center">
+        <Loader2 className="h-10 w-10 animate-spin text-emerald-600" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4">
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">ফি জমার ইতিহাস</h1>
-          <p className="text-gray-500 mt-1">সকল ফি জমার লিস্ট</p>
+    <div className="mx-auto w-full max-w-6xl space-y-4 p-4 pb-10 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-600 p-5 text-white shadow-sm">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold">
+            <History className="h-7 w-7" /> ফি জমার ইতিহাস
+          </h1>
+          <p className="mt-1 text-sm text-emerald-50">সব মাসিক চাঁদা জমার রেকর্ড — কালেক্টর, payment method ও ব্যাংকসহ</p>
         </div>
+        <Link to="/contributions/entry"
+          className="flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-sm">
+          <Plus className="h-4 w-4" /> নতুন জমা
+        </Link>
+      </div>
 
-        {/* Search */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
-            <input
-              type="text"
-              placeholder="সদস্যের নাম, আইডি বা রিসিপ্ট নম্বর দিয়ে খুঁজুন..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+      {migrationMissing && (
+        <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>{CONTRIBUTION_V2_SQL_BANNER_BN} তার আগে পুরোনো রেকর্ডগুলো এখানে দেখা যাচ্ছে, কিন্তু collector/payment/bank তথ্য থাকবে না।</p>
         </div>
-
-        {/* Summary */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-            <p className="text-sm text-gray-500">মোট জমা</p>
-            <p className="text-2xl font-bold text-green-600">{formatCurrencyWithSettings(transactions.reduce((sum, t) => sum + t.feeAmount, 0))}</p>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-            <p className="text-sm text-gray-500">মোট লেনদেন</p>
-            <p className="text-2xl font-bold text-blue-600">{transactions.length}</p>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-            <p className="text-sm text-gray-500">এই মাসে</p>
-            <p className="text-2xl font-bold text-purple-600">
-              {formatCurrencyWithSettings(transactions.filter(t => {
-                const date = getTransactionDate(t) instanceof Date ? getTransactionDate(t) : new Date(getTransactionDate(t));
-                return date.getMonth() === new Date().getMonth() && date.getFullYear() === new Date().getFullYear();
-              }).reduce((sum, t) => sum + t.feeAmount, 0))}
-            </p>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-            <p className="text-sm text-gray-500">গত মাসে</p>
-            <p className="text-2xl font-bold text-amber-600">
-              {formatCurrencyWithSettings(transactions.filter(t => {
-                const date = getTransactionDate(t) instanceof Date ? getTransactionDate(t) : new Date(getTransactionDate(t));
-                const lastMonth = new Date();
-                lastMonth.setMonth(lastMonth.getMonth() - 1);
-                return date.getMonth() === lastMonth.getMonth() && date.getFullYear() === lastMonth.getFullYear();
-              }).reduce((sum, t) => sum + t.feeAmount, 0))}
-            </p>
-          </div>
+      )}
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" /> {error}
         </div>
+      )}
 
-        {/* Transactions Table */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">তারিখ</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">রিসিপ্ট নং</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">সদস্য</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">পরিমাণ</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">পদ্ধতি</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">মাস</th>
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">অ্যাকশন</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200">
-                {filteredTransactions.map((transaction) => (
-                  <tr key={transaction.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 text-sm">{formatDate(getTransactionDate(transaction))}</td>
-                    <td className="px-6 py-4 text-sm font-mono">{transaction.receiptId}</td>
-                    <td className="px-6 py-4">
-                      <p className="font-medium">{transaction.memberName}</p>
-                      <p className="text-xs text-gray-500">{transaction.memberId}</p>
-                    </td>
-                    <td className="px-6 py-4 text-sm font-semibold text-green-600">{formatCurrencyWithSettings(transaction.feeAmount)}</td>
-                    <td className="px-6 py-4">
-                      <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded-full text-xs">
-                        {transaction.payType}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-sm">{transaction.paymentPeriod}</td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => handleViewReceipt(transaction)}
-                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                          title="রসিদ দেখুন"
-                        >
-                          <Eye size={18} />
-                        </button>
-                        {canEditDelete && (
-                          <>
-                            <button
-                              onClick={() => handleEdit(transaction)}
-                              className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-                              title="এডিট করুন"
-                            >
-                              <Edit size={18} />
-                            </button>
-                            <button
-                              onClick={() => {
-                                setSelectedTransaction(transaction);
-                                setShowDeleteModal(true);
-                              }}
-                              className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title="ডিলিট করুন"
-                            >
-                              <Trash2 size={18} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          
-          {filteredTransactions.length === 0 && (
-            <div className="text-center py-12">
-              <p className="text-gray-500">কোনো লেনদেন পাওয়া যায়নি</p>
-            </div>
-          )}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+          <p className="flex items-center gap-1 text-xs text-gray-500"><HandCoins className="h-3.5 w-3.5" /> দেখানো মোট জমা</p>
+          <p className="mt-1 text-xl font-bold text-emerald-700">{fmtBDT(total)}</p>
+        </div>
+        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+          <p className="flex items-center gap-1 text-xs text-gray-500"><CalendarDays className="h-3.5 w-3.5" /> এই মাসে জমা</p>
+          <p className="mt-1 text-xl font-bold text-gray-900">{fmtBDT(thisMonthTotal)}</p>
+        </div>
+        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+          <p className="text-xs text-gray-500">মাসের রেকর্ড</p>
+          <p className="mt-1 text-xl font-bold text-gray-900">{filtered.length}</p>
+        </div>
+        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+          <p className="text-xs text-gray-500">জমার ব্যাচ / রসিদ</p>
+          <p className="mt-1 text-xl font-bold text-gray-900">{batchCount}</p>
         </div>
       </div>
 
-      {/* Edit Modal */}
-      {showEditModal && selectedTransaction && (
-        <EditTransactionModal
-          transaction={selectedTransaction}
-          isOpen={showEditModal}
-          onClose={() => {
-            setShowEditModal(false);
-            setSelectedTransaction(null);
-          }}
-          onSuccess={() => {
-            setShowEditModal(false);
-            setSelectedTransaction(null);
-            fetchTransactions();
-          }}
-        />
-      )}
+      <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="relative sm:col-span-2 lg:col-span-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder="সদস্য, নম্বর, রসিদ, কালেক্টর বা রেফারেন্স…"
+              className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-3 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200" />
+          </div>
+          <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className={selectCls} aria-label="মাস">
+            <option value="">সব মাস</option>
+            {monthOptions.map((m) => <option key={m} value={m}>{monthLabelBn(m)}</option>)}
+          </select>
+          <select value={collectorFilter} onChange={(e) => setCollectorFilter(e.target.value)} className={selectCls} aria-label="কালেক্টর">
+            <option value="">সব কালেক্টর</option>
+            {collectorOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as '' | PaymentMethod)} className={selectCls} aria-label="Payment method">
+            <option value="">সব payment method</option>
+            {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((m) => (
+              <option key={m} value={m}>{PAYMENT_METHOD_LABELS[m]}</option>
+            ))}
+          </select>
+          <select value={destinationFilter} onChange={(e) => setDestinationFilter(e.target.value as '' | DestinationType)} className={selectCls} aria-label="জমার জায়গা">
+            <option value="">সব জমার জায়গা</option>
+            {(Object.keys(DESTINATION_LABELS) as DestinationType[]).map((d) => (
+              <option key={d} value={d}>{DESTINATION_LABELS[d]}</option>
+            ))}
+          </select>
+          <button type="button" disabled={filtered.length === 0} onClick={() => downloadCsv(filtered)}
+            className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+            <Download className="h-4 w-4" /> CSV (Excel) ডাউনলোড
+          </button>
+        </div>
+      </section>
 
-      {/* Delete Modal */}
-      {showDeleteModal && selectedTransaction && (
-        <DeleteConfirmModal
-          transaction={selectedTransaction}
-          isOpen={showDeleteModal}
-          onClose={() => {
-            setShowDeleteModal(false);
-            setSelectedTransaction(null);
-          }}
-          onConfirm={handleDelete}
-          loading={deleteLoading}
-        />
+      {filtered.length === 0 ? (
+        <section className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center shadow-sm">
+          <History className="mx-auto h-10 w-10 text-gray-300" />
+          <p className="mt-2 font-medium text-gray-700">কোনো জমার রেকর্ড পাওয়া যায়নি</p>
+          <p className="mt-1 text-sm text-gray-500">
+            {rows.length ? 'ফিল্টার বদলে আবার দেখুন।' : 'প্রথম চাঁদা জমা দিলে তা এখানে দেখা যাবে।'}
+          </p>
+        </section>
+      ) : (
+        <>
+          {/* Mobile cards */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((r) => (
+              <article key={r.id} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-gray-900">{r.memberName}</p>
+                    <p className="text-xs text-gray-500">নং {r.memberNumber || '—'} · {monthLabelBn(r.feeMonth)}</p>
+                  </div>
+                  <p className="shrink-0 font-bold text-emerald-700">{fmtBDT(r.amount)}</p>
+                </div>
+                <dl className="mt-3 space-y-1 text-sm text-gray-600">
+                  <div className="flex gap-2"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />{dateLabel(r.date)}{r.receiptNumber ? ` · রসিদ ${r.receiptNumber}` : ''}</div>
+                  <div className="flex gap-2"><UserRound className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
+                    কালেক্টর: {r.collectorName ?? '—'}{r.collectorMemberNumber ? ` (নং ${r.collectorMemberNumber})` : ''}</div>
+                  <div className="flex gap-2"><Wallet className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
+                    {r.paymentMethod ? PAYMENT_METHOD_LABELS[r.paymentMethod] : 'Payment method —'}
+                    {r.destinationType ? ` · ${DESTINATION_LABELS[r.destinationType]}` : ''}</div>
+                  {r.destinationBankLabel && (
+                    <div className="flex gap-2"><Landmark className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />{r.destinationBankLabel}</div>
+                  )}
+                  {r.paymentReference && <div className="text-xs text-gray-500">রেফারেন্স: {r.paymentReference}</div>}
+                  {r.notes && <div className="text-xs text-gray-500">নোট: {r.notes}</div>}
+                </dl>
+                <span className={`mt-3 inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${
+                  r.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'}`}>
+                  {statusLabel(r.status)}
+                </span>
+              </article>
+            ))}
+          </div>
+
+          {/* Desktop table */}
+          <section className="hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px] text-sm">
+                <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-4 py-3">তারিখ / রসিদ</th>
+                    <th className="px-4 py-3">সদস্য</th>
+                    <th className="px-4 py-3">মাস</th>
+                    <th className="px-4 py-3 text-right">টাকা</th>
+                    <th className="px-4 py-3">কালেক্টর</th>
+                    <th className="px-4 py-3">Payment / জমার জায়গা</th>
+                    <th className="px-4 py-3">অবস্থা</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filtered.map((r) => (
+                    <tr key={r.id} className="hover:bg-emerald-50/50">
+                      <td className="px-4 py-3">
+                        <div>{dateLabel(r.date)}</div>
+                        <div className="font-mono text-xs text-gray-500">{r.receiptNumber ?? '—'}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-gray-900">{r.memberName}</div>
+                        <div className="text-xs text-gray-500">নং {r.memberNumber || '—'}</div>
+                      </td>
+                      <td className="px-4 py-3">{monthLabelBn(r.feeMonth)}</td>
+                      <td className="px-4 py-3 text-right font-semibold text-emerald-700">{fmtBDT(r.amount)}</td>
+                      <td className="px-4 py-3">
+                        <div>{r.collectorName ?? '—'}</div>
+                        {r.collectorMemberNumber && <div className="text-xs text-gray-500">নং {r.collectorMemberNumber}</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div>{r.paymentMethod ? PAYMENT_METHOD_LABELS[r.paymentMethod] : '—'}</div>
+                        <div className="text-xs text-gray-500">
+                          {r.destinationType ? DESTINATION_LABELS[r.destinationType] : ''}
+                          {r.destinationBankLabel ? ` · ${r.destinationBankLabel}` : ''}
+                          {r.paymentReference ? ` · রেফ ${r.paymentReference}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          r.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'}`}>
+                          {statusLabel(r.status)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
       )}
     </div>
   );
 };
 
-export default FeesHistory;
+export default ContributionHistory;

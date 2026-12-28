@@ -30,9 +30,9 @@ export interface Deposit {
 }
 
 /**
- * Service fetch রেসাল্ট — owner pattern:
- * Supabase থেকে data না পেলে `dataUnavailable: true` হয়,
- * UI তখন "Data Unavailable" state দেখায় এবং mock/sample data দেখায় (স্পষ্টভাবে labeled)
+ * Service fetch রেসাল্ট:
+ * শুধু আসল error হলেই `dataUnavailable: true` হয় (UI তখন honest banner দেখায়)।
+ * Table খালি থাকলে data = [] আর dataUnavailable = false — sample data কখনো নয়।
  */
 export interface DepositFetchResult {
   data: Deposit[];

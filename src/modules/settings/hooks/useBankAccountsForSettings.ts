@@ -18,7 +18,7 @@ export const useBankAccountsForSettings = (ownerType: 'somity' | 'collector', co
         .eq('is_active', true);
 
       if (ownerType === 'collector' && collectorId) {
-        query = query.eq('collector_id', collectorId);
+        query = query.or(`collector_member_number.eq.${collectorId},owner_id.eq.${collectorId}`);
       }
 
       const { data, error } = await query.order('bank_name', { ascending: true });
@@ -41,9 +41,9 @@ export const useBankAccountsForSettings = (ownerType: 'somity' | 'collector', co
         notes: row.notes || '',
         ownerType: row.owner_type || ownerType,
         ownerId: row.owner_id || '',
-        collectorId: row.collector_id,
+        collectorId: row.collector_member_number || row.owner_id,
         collectorName: row.collector_name,
-        collectorMemberId: row.collector_member_id,
+        collectorMemberId: row.collector_member_number || row.owner_id,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       } as BankAccount));

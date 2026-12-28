@@ -1,9 +1,10 @@
 // src/modules/deposits/components/DataUnavailableBanner.tsx
-// "Data Unavailable" state — Supabase থেকে real data না পাওয়া গেলে
-// এই banner + নিচের sample/mock data স্পষ্টভাবে labeled দেখায়
+// শুধু আসল error হলে (Supabase থেকে জমার ডেটা আনা যায়নি) এই banner দেখায়।
+// Table খালি থাকলে banner দেখায় না — তখন honest empty state দেখায়।
+// কোনো sample/mock data কখনো দেখানো হয় না।
 
 import React from 'react';
-import { TriangleAlert, Info } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 
 interface Props {
   message?: string;
@@ -20,18 +21,10 @@ const DataUnavailableBanner: React.FC<Props> = ({ message }) => (
       </h3>
       <p className="text-xs text-amber-700 mt-1">
         {message ||
-          'Supabase-এ রিয়েল ডেটা নেই অথবা ফিচার এখনো চালু হয়নি।'}{' '}
-        নিচে দেখানো ডেটাগুলো শুধুমাত্র <b>নমুনা (Sample Data)</b> — আসল ডেটা যোগ
-        হলে এই বার্নারটি স্বয়ংক্রিয়ভাবে লুকিয়ে যাবে।
+          'Supabase থেকে জমার ডেটা আনা যায়নি। schema SQL run ও login/RLS ঠিক হলে এখানে আসল হিসাব দেখাবে।'}
       </p>
     </div>
   </div>
-);
-
-export const SampleDataTag: React.FC = () => (
-  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 border border-amber-200">
-    <Info size={10} /> নমুনা
-  </span>
 );
 
 export default DataUnavailableBanner;

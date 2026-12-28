@@ -25,7 +25,8 @@ export interface FeeClaim {
   bankName?: string;
   collectorName?: string;
   paymentDate: string; // YYYY-MM-DD
-  proofUrl?: string; // Supabase Storage URL (later)
+  /** Supabase Storage path in private bucket 'fee-claim-proofs' (signed URL দিয়ে দেখতে হয়) */
+  proofPath?: string;
   proofName?: string;
   note?: string;
   status: ClaimStatus;
@@ -45,8 +46,11 @@ export type NewFeeClaimInput = Pick<
   FeeClaim,
   | 'memberId' | 'memberName' | 'months' | 'totalAmount' | 'method'
   | 'transactionRef' | 'senderNumber' | 'bankName' | 'collectorName'
-  | 'paymentDate' | 'proofName' | 'note'
->;
+  | 'paymentDate' | 'note'
+> & {
+  /** প্রমাণের ছবি — submit-এর সময় Storage-এ upload হয়; ব্যর্থ হলে submit বন্ধ */
+  proofFile?: File | null;
+};
 
 export interface ClaimableMonth {
   key: string; // '2026-11'
@@ -54,7 +58,8 @@ export interface ClaimableMonth {
   monthBn: string;
   year: number;
   amount: number;
-  kind: 'due' | 'advance' | 'claimed';
+  // ভবিষ্যতের (advance) মাস claim করা যায় না — approve RPC ভবিষ্যৎ মাস reject করে
+  kind: 'due' | 'claimed';
   claimId?: string; // when kind === 'claimed'
 }
 

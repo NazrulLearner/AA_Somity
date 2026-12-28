@@ -88,7 +88,17 @@ const SomitySettingsPage: React.FC = () => {
             member: { ...DEFAULT_SOMITY_SETTINGS.member, ...((data as any).member || {}) },
             loan: { ...DEFAULT_SOMITY_SETTINGS.loan, ...((data as any).loan || {}) },
             islamicLoanConfig: { ...DEFAULT_SOMITY_SETTINGS.islamicLoanConfig, ...((data as any).islamic_loan_config || {}) },
-            collection: { ...DEFAULT_SOMITY_SETTINGS.collection, ...((data as any).collection || {}) },
+            // walletAccounts nested object: deep-merge so a partial/old DB
+            // collection still yields {bikash, nogod, rocket} strings, and
+            // the whole collection object is upserted back on save as-is.
+            collection: {
+              ...DEFAULT_SOMITY_SETTINGS.collection,
+              ...((data as any).collection || {}),
+              walletAccounts: {
+                ...DEFAULT_SOMITY_SETTINGS.collection.walletAccounts,
+                ...(((data as any).collection || {}).walletAccounts || {}),
+              },
+            },
             financial: { ...DEFAULT_SOMITY_SETTINGS.financial, ...((data as any).financial || {}) },
             report: { ...DEFAULT_SOMITY_SETTINGS.report, ...((data as any).report || {}) },
             security: { ...DEFAULT_SOMITY_SETTINGS.security, ...((data as any).security || {}) },

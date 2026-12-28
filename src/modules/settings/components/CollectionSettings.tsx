@@ -14,6 +14,19 @@ const CollectionSettings: React.FC<CollectionSettingsProps> = ({ settings, updat
     });
   };
 
+  // DB-তে পুরনো collection JSON থাকলে walletAccounts নাও থাকতে পারে —
+  // খালি default দিয়ে শুরু করে typed মান বসাই (কোনো ভুয়া নম্বর নয়)
+  const walletAccounts = {
+    bikash: '',
+    nogod: '',
+    rocket: '',
+    ...(settings.collection.walletAccounts ?? {}),
+  };
+
+  const handleWalletChange = (field: keyof typeof walletAccounts, value: string) => {
+    handleCollectionChange('walletAccounts', { ...walletAccounts, [field]: value });
+  };
+
   const togglePaymentMethod = (method: string, checked: boolean) => {
     const currentMethods = settings.collection.allowedPaymentMethods;
     let newMethods: any[];
@@ -66,6 +79,62 @@ const CollectionSettings: React.FC<CollectionSettingsProps> = ({ settings, updat
                 />
               </div>
             ))}
+          </div>
+        </div>
+
+        {/* Somity Mobile Wallet Numbers */}
+        <div className="mb-8">
+          <h3 className="text-md font-semibold text-gray-800 mb-4 flex items-center gap-2">
+            <span className="text-cyan-600">📱</span> সমিতির মোবাইল ওয়ালেট নম্বর
+          </h3>
+          <p className="text-xs text-gray-500 mb-4">
+            সদস্যরা ফি দাবি (claim) করার সময় এই নম্বরগুলো দেখতে পাবেন। যে মাধ্যমের নম্বর নেই, সেটি খালি রাখুন।
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                বিকাশ নম্বর <span className="text-gray-400">(bKash)</span>
+              </label>
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500"
+                value={walletAccounts.bikash}
+                onChange={(e) => handleWalletChange('bikash', e.target.value)}
+                placeholder="01XXXXXXXXX"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                নগদ নম্বর <span className="text-gray-400">(Nagad)</span>
+              </label>
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500"
+                value={walletAccounts.nogod}
+                onChange={(e) => handleWalletChange('nogod', e.target.value)}
+                placeholder="01XXXXXXXXX"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                রকেট নম্বর <span className="text-gray-400">(Rocket)</span>
+              </label>
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500"
+                value={walletAccounts.rocket}
+                onChange={(e) => handleWalletChange('rocket', e.target.value)}
+                placeholder="01XXXXXXXXX"
+              />
+            </div>
           </div>
         </div>
 
