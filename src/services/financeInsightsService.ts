@@ -1,8 +1,10 @@
 // src/services/financeInsightsService.ts
 // মাসিক ক্লোজিং, বকেয়া তালিকা ও সদস্য লেজারের জন্য shared data layer।
 // Source of truth: supabase/schema.sql (members, contributions, deposits,
-// loans, loan_repayments)। SQL এখনো live Supabase-এ run না হলে query fail
-// করবে — তখন dataUnavailable=true ফেরত যাবে, UI banner দেখাবে (ভুয়া ডেটা নয়)।
+// loans, loan_repayments)। কোনো table-এর query fail করলে শুধু ওই table-এর
+// data খালি থাকবে, বাকিগুলো ঠিকমতো ফেরত যাবে — একটা table-এর error-এ
+// পুরো পেজ (সদস্য তালিকাসহ) blank হবে না। failedTables-এ কোন কোন অংশ
+// আসেনি তা থাকে, UI সৎ banner দেখাবে (ভুয়া ডেটা নয়)।
 import { supabase } from './supabase/client';
 
 export interface MemberRow {
@@ -32,44 +34,97 @@ export interface RepaymentRow {
 export interface FinanceData {
   members: MemberRow[]; contributions: ContributionRow[]; deposits: DepositRow[];
   loans: LoanRow[]; repayments: RepaymentRow[];
-  monthlyFee: number; dataUnavailable: boolean; errorMessage?: string;
+  monthlyFee: number;
+  /** true হলে অন্তত একটা অংশ আসেনি (failedTables দেখুন); যেসব অংশ
+   *  এসেছে সেগুলোর data ঠিকই আছে। */
+  dataUnavailable: boolean;
+  /** যেসব অংশের query fail করেছে, বাংলায় নামসহ। সব ঠিক থাকলে []। */
+  failedTables: string[];
+  errorMessage?: string;
 }
 
-export const DEFAULT_MONTHLY_FEE = 1500; // owner context: ২০ সদস্য × ৳১,৫০০
-const PAID_STATUSES = ['completed', 'paid'];
+export const DEFAULT_MONTHLY_FEE = 1500; // owner context: মাসিক ফি ৳১,৫০০
+// contributions.status হলো transaction_status ENUM
+// ('pending','completed','cancelled','reversed') — 'paid' এই enum-এ নেই,
+// পাঠালে PostgREST 400 দেয় এবং পুরো query fail করে। পরিশোধিত মানে
+// শুধুই 'completed'।
+const PAID_STATUSES = ['completed'];
+
+/** একটা table-এর query; error/throw যাই হোক, বাকিদের আটকাবে না। */
+async function fetchTable<T>(
+  label: string,
+  query: PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  failures: string[],
+): Promise<T[]> {
+  try {
+    const { data, error } = await query;
+    if (error) {
+      failures.push(`${label}: ${error.message}`);
+      return [];
+    }
+    return data ?? [];
+  } catch (e) {
+    failures.push(`${label}: ${e instanceof Error ? e.message : 'Unknown error'}`);
+    return [];
+  }
+}
 
 export async function fetchFinanceData(): Promise<FinanceData> {
-  const empty: FinanceData = {
-    members: [], contributions: [], deposits: [], loans: [], repayments: [],
-    monthlyFee: DEFAULT_MONTHLY_FEE, dataUnavailable: true,
-  };
-  try {
-    const [m, c, d, l, r, s] = await Promise.all([
+  const failures: string[] = [];
+  const [members, contributions, deposits, loans, repayments, fee] = await Promise.all([
+    fetchTable<MemberRow>(
+      'সদস্য তালিকা',
       supabase.from('members').select('id,member_number,name,phone,join_date,status').order('member_number'),
+      failures,
+    ),
+    fetchTable<ContributionRow>(
+      'চাঁদা/জমা',
       supabase.from('contributions').select('id,member_id,amount,month,year,date,type,status,receipt_number').in('status', PAID_STATUSES),
+      failures,
+    ),
+    fetchTable<DepositRow>(
+      'ব্যাংক জমা',
       supabase.from('deposits').select('id,amount,date,status,member_ids,bank_account_name,deposit_no'),
+      failures,
+    ),
+    fetchTable<LoanRow>(
+      'ঋণ',
       supabase.from('loans').select('id,member_id,principal_amount,total_payable,outstanding_amount,status,disbursed_at,created_at'),
+      failures,
+    ),
+    fetchTable<RepaymentRow>(
+      'ঋণের কিস্তি',
       supabase.from('loan_repayments').select('id,loan_id,member_id,amount,paid_at,receipt_number,status'),
-      supabase.from('somity_settings').select('fee').eq('id', 'config').maybeSingle(),
-    ]);
-    const firstError = m.error || c.error || d.error || l.error || r.error;
-    if (firstError) return { ...empty, errorMessage: firstError.message };
-    const fee = Number((s.data?.fee as { amountPerShare?: number } | null)?.amountPerShare);
-    return {
-      members: (m.data ?? []) as MemberRow[],
-      contributions: (c.data ?? []).map((x) => ({ ...x, amount: Number(x.amount) })) as ContributionRow[],
-      deposits: (d.data ?? []).map((x) => ({ ...x, amount: Number(x.amount) })) as DepositRow[],
-      loans: (l.data ?? []).map((x) => ({
-        ...x, principal_amount: Number(x.principal_amount),
-        total_payable: Number(x.total_payable), outstanding_amount: Number(x.outstanding_amount),
-      })) as LoanRow[],
-      repayments: (r.data ?? []).map((x) => ({ ...x, amount: Number(x.amount) })) as RepaymentRow[],
-      monthlyFee: fee > 0 ? fee : DEFAULT_MONTHLY_FEE,
-      dataUnavailable: false,
-    };
-  } catch (e) {
-    return { ...empty, errorMessage: e instanceof Error ? e.message : 'Unknown error' };
-  }
+      failures,
+    ),
+    (async (): Promise<number> => {
+      try {
+        const { data, error } = await supabase
+          .from('somity_settings').select('fee').eq('id', 'config').maybeSingle();
+        if (error) failures.push(`সেটিংস: ${error.message}`);
+        const amount = Number((data?.fee as { amountPerShare?: number } | null)?.amountPerShare);
+        return amount > 0 ? amount : DEFAULT_MONTHLY_FEE;
+      } catch (e) {
+        failures.push(`সেটিংস: ${e instanceof Error ? e.message : 'Unknown error'}`);
+        return DEFAULT_MONTHLY_FEE;
+      }
+    })(),
+  ]);
+
+  return {
+    members,
+    contributions: contributions.map((x) => ({ ...x, amount: Number(x.amount) })),
+    deposits: deposits.map((x) => ({ ...x, amount: Number(x.amount) })),
+    loans: loans.map((x) => ({
+      ...x, principal_amount: Number(x.principal_amount),
+      total_payable: Number(x.total_payable), outstanding_amount: Number(x.outstanding_amount),
+    })),
+    repayments: repayments.map((x) => ({ ...x, amount: Number(x.amount) })),
+    monthlyFee: fee,
+    dataUnavailable: failures.length > 0,
+    failedTables: failures,
+    errorMessage: failures.length > 0 ? failures.join(' | ') : undefined,
+  };
 }
 
 export const BN_MONTHS = ['জানুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];

@@ -37,10 +37,20 @@ type State =
   | { kind: 'no-active-cycle' }
   | { kind: 'ok'; wealth: CycleWealth };
 
-const CycleWealthCard: React.FC<{ memberUuid: string }> = ({ memberUuid }) => {
-  const [state, setState] = useState<State>({ kind: 'loading' });
+const CycleWealthCard: React.FC<{
+  memberUuid: string;
+  /** Parent আগেই wealth এনে থাকলে সেটা দিন — তাহলে আবার fetch হবে না। */
+  wealth?: CycleWealth | null;
+}> = ({ memberUuid, wealth: wealthProp }) => {
+  const [state, setState] = useState<State>(
+    wealthProp ? { kind: 'ok', wealth: wealthProp } : { kind: 'loading' },
+  );
 
   useEffect(() => {
+    if (wealthProp) {
+      setState({ kind: 'ok', wealth: wealthProp });
+      return;
+    }
     let cancelled = false;
     setState({ kind: 'loading' });
     (async () => {
@@ -57,7 +67,7 @@ const CycleWealthCard: React.FC<{ memberUuid: string }> = ({ memberUuid }) => {
       }
     })();
     return () => { cancelled = true; };
-  }, [memberUuid]);
+  }, [memberUuid, wealthProp]);
 
   if (state.kind === 'loading') {
     return (
