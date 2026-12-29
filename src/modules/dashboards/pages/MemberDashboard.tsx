@@ -96,7 +96,7 @@ const MemberDashboard: React.FC = () => {
           links={[
             { to: '/financing/my-loans', label: 'আমার ঋণ' },
             { to: '/my-profile', label: 'আমার প্রোফাইল' },
-            { to: '/members/ledger', label: 'সদস্য লেজার' },
+            { to: '/members/ledger', label: 'Member Dues' },
             { to: '/communication/notices', label: 'নোটিস বোর্ড' },
             { to: '/contributions/claim', label: 'ফি জমার দাবি (Claim)' },
           ]}

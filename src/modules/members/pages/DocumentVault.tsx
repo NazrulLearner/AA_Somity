@@ -69,7 +69,7 @@ const DocumentVault: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-800">
-            <FolderLock className="h-6 w-6 text-emerald-600" /> ডকুমেন্ট ভল্ট
+            <FolderLock className="h-6 w-6 text-emerald-600" /> Document Vault
           </h1>
           <p className="mt-1 text-gray-500">
             NID ও কাগজপত্রের প্রাইভেট লিংক · মোট {data.rows.length}টি · anyone-with-link শেয়ার করবেন না

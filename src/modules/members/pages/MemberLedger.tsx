@@ -28,8 +28,7 @@ import {
 } from '../../contributions/services/feeCycleService';
 import { AllDueCard, NoticeCard } from '../components/LedgerCards';
 import {
-  ExportMenu, LedgerButton, MemberAvatar,
-  MemberSearchBox,
+  ExportMenu, LedgerButton, MemberAvatar, MemberSearchBox,
 } from '../components/LedgerWidgets';
 import {
   bnMonthYear, buildAllDueText, buildNoticeText, copyText,
@@ -305,7 +304,7 @@ const MemberLedger: React.FC = () => {
     return (
       <div className="flex h-96 flex-col items-center justify-center gap-3 bg-[#edf2ef] p-4">
         <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-emerald-800" />
-        <p className="text-sm text-gray-700">সদস্য লেজার লোড হচ্ছে…</p>
+        <p className="text-sm text-gray-700">Member Dues লোড হচ্ছে…</p>
       </div>
     );
   }
@@ -319,7 +318,7 @@ const MemberLedger: React.FC = () => {
         {/* Header: বামে শিরোনাম, ডানে tab */}
         <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
-            <BookOpen className="h-6 w-6 text-emerald-800" /> সদস্য লেজার
+            <BookOpen className="h-6 w-6 text-emerald-800" /> Member Dues
           </h1>
           <div
             role="tablist"

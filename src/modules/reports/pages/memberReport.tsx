@@ -36,7 +36,7 @@ const MemberReport: React.FC = () => {
             sub: `অবস্থা: ${r.member.status ?? '—'}${r.due > 0 ? ` · ঋণ বকেয়া ${fmtBDT(r.due)}` : ''}`,
             right: fmtBDT(r.total), rightSub: 'মোট জমা',
           }))} />
-        <p className="text-xs text-gray-400">সদস্যের পুরো হিসাব (opening balance সহ) দেখতে <a className="text-emerald-700 underline" href="/members/ledger">সদস্য লেজার</a> পেজ ব্যবহার করুন।</p>
+        <p className="text-xs text-gray-400">সদস্যের পুরো হিসাব (opening balance সহ) দেখতে <a className="text-emerald-700 underline" href="/members/ledger">Member Dues</a> পেজ ব্যবহার করুন।</p>
       </DataGate>
     </PageShell>
   );

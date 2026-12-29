@@ -21,14 +21,14 @@ export const membersMenu = [
       },
       {
         key: "member_ledger",
-        label: "সদস্য লেজার",
+        label: "Member Dues",
         path: "/members/ledger",
         icon: "book-open",
         roles: ["admin", "president", "manager", "cashier", "accountant", "super_admin"],
       },
       {
         key: "document_vault",
-        label: "ডকুমেন্ট ভল্ট",
+        label: "Document Vault",
         path: "/members/documents",
         icon: "folder-lock",
         roles: ["admin", "president", "manager", "accountant", "super_admin"],
