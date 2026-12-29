@@ -72,7 +72,7 @@ const AdminDashboard: React.FC = () => {
             { to: '/members/add', label: 'নতুন সদস্য যোগ' },
             { to: '/contributions/entry', label: 'চাঁদা গ্রহণ' },
             { to: '/contributions/claims', label: 'ফি দাবি যাচাই' },
-            { to: '/contributions/due-list', label: 'বকেয়া তালিকা' },
+            { to: '/members/ledger', label: 'Member Dues' },
             { to: '/financing/create', label: 'নতুন ঋণ' },
             { to: '/cashier/monthly-closing', label: 'মাসিক ক্লোজিং' },
             { to: '/reports', label: 'রিপোর্ট' },

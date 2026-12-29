@@ -97,7 +97,7 @@ const CashierDashboard: React.FC = () => {
             { to: '/cashier/transfer', label: 'Transfer' },
             { to: '/cashier/ledger', label: 'ক্যাশিয়ার লেজার' },
             { to: '/cashier/monthly-closing', label: 'মাসিক ক্লোজিং', hint: 'মাস শেষে বাধ্যতামূলক মিলকরণ' },
-            { to: '/contributions/due-list', label: 'বকেয়া তালিকা' },
+            { to: '/members/ledger', label: 'Member Dues' },
           ]}
         />
       </div>

@@ -1,5 +1,5 @@
 // src/services/financeInsightsService.ts
-// মাসিক ক্লোজিং, বকেয়া তালিকা ও সদস্য লেজারের জন্য shared data layer।
+// মাসিক ক্লোজিং ও Member Dues-এর জন্য shared data layer।
 // Source of truth: supabase/schema.sql (members, contributions, deposits,
 // loans, loan_repayments)। কোনো table-এর query fail করলে শুধু ওই table-এর
 // data খালি থাকবে, বাকিগুলো ঠিকমতো ফেরত যাবে — একটা table-এর error-এ

@@ -42,14 +42,13 @@ const SupportHome: React.FC = () => {
         <LinkCard to="/support/about" title="সমিতি সম্পর্কে" hint="ইতিহাস ও মেয়াদ (সাইকেল)" />
         <LinkCard to="/communication/notices" title="নোটিস বোর্ড" hint="সর্বশেষ ঘোষণা দেখুন" />
         <LinkCard to="/contributions/entry" title="মাসিক ফি জমা" hint="ফি এন্ট্রি করুন" />
-        <LinkCard to="/contributions/due-list" title="বকেয়া তালিকা" hint="কার কোন মাস বাকি" />
         <LinkCard to="/financing/my-loans" title="আমার ঋণ" hint="নিজের ঋণের অবস্থা" />
       </div>
       <div className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm md:p-6">
         <h2 className="font-semibold text-gray-800">সাহায্য পেতে যা করবেন</h2>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-gray-600">
           <li>আগে সাধারণ প্রশ্ন (FAQ) পেজে উত্তর খুঁজুন।</li>
-          <li>ফি/বকেয়া নিয়ে প্রশ্ন হলে বকেয়া তালিকা ও নিজের লেজার দেখে নিন।</li>
+          <li>ফি/বকেয়া নিয়ে প্রশ্ন হলে নিজের প্রোফাইলের ফি অবস্থা দেখে নিন।</li>
           <li>তবু সমাধান না হলে ক্যাশিয়ার বা সভাপতিকে জানান — সদস্য আইডি ও মাসের নাম বললে দ্রুত যাচাই করা যাবে।</li>
           <li>পাসওয়ার্ড ভুলে গেলে অ্যাডমিনকে জানান; কারো সঙ্গে পাসওয়ার্ড বা OTP শেয়ার করবেন না।</li>
         </ol>

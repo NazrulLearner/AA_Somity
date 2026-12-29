@@ -3,7 +3,7 @@
 // ✅ REAL (Supabase). Table: `fee_claims`
 //    • id = UUID PK (DB default) — client কখনো id পাঠায় না
 //    • claim_id = 'CL-2026-001' (system_counters 'feeClaims-<year>' থেকে sequential)
-// • বকেয়া মাস -> memberDueService.getMemberFeeStatus() (Contribution Entry এর হিসাবের সাথে হুবহু এক)
+// • বকেয়া মাস -> feeCycleService.getMemberCycleWealth() (Member Dues/Entry-র cycle হিসাবের সাথে হুবহু এক)
 //   ভবিষ্যতের মাস claim করা যায় না — approve RPC (record_contribution_batch) ভবিষ্যৎ মাস reject করে।
 // • approve -> contributionEntryService.recordContributionBatch() (RPC record_contribution_batch,
 //   collector/payment-method/destination-bank সহ, batch_id দিয়ে idempotent)।
@@ -13,12 +13,12 @@
 // • সব update snake_case + .eq('status','pending') + row-count যাচাই (0 row = স্পষ্ট Bangla error)।
 
 import { supabase } from '../../../services/supabase/client';
-import { MONTHS, MONTHS_BN, parseFiscalYearStart } from '../../../utils/calculations/contributionCalculator';
+import { MONTHS, MONTHS_BN } from '../../../utils/calculations/contributionCalculator';
 import type {
   ClaimableMonth, ClaimListFilter, ClaimStats, FeeClaim, FeeSnapshot, FeeStripItem, NewFeeClaimInput,
 } from '../types/claims';
 import { isMobileWallet, monthKey, shiftMonth } from '../utils/claimHelpers';
-import { memberDueService } from './memberDueService';
+import { getMemberCycleWealth } from './feeCycleService';
 import {
   CONTRIBUTION_V2_SQL_BANNER_BN,
   loadContributionEntryOptions,
@@ -112,17 +112,6 @@ const updatePendingClaim = async (
 const ALREADY_REVIEWED_BN =
   'দাবিটি আর pending নেই — হয়তো ইতিমধ্যে যাচাই হয়ে গেছে। পেজটি আবার লোড করে দেখুন।';
 
-/** Somity র ফি শুরুর মাস (Contribution Entry এর মতো) */
-const getSomityStart = async () => {
-  try {
-    const { data } = await supabase.from('somity_settings').select('financial').eq('id', 'config').maybeSingle();
-    const fiscalYearStart = data?.financial?.fiscalYearStart || 'July-2021';
-    return parseFiscalYearStart(fiscalYearStart);
-  } catch {
-    return parseFiscalYearStart('July-2021');
-  }
-};
-
 const nextClaimId = async (): Promise<string> => {
   const year = new Date().getFullYear();
   const counterName = `feeClaims-${year}`;
@@ -137,6 +126,8 @@ type YM = { month: string; year: number };
 /** MONTHS literal-union tuple; তাই string নিয়ে indexOf করতে widen করা হয় */
 const monthIdx = (name: string): number => (MONTHS as readonly string[]).indexOf(name);
 const keyOf = (m: YM) => monthKey(m.year, monthIdx(m.month));
+/** 'YYYY-MM' key -> { year, monthIndex } */
+const parseKey = (key: string) => ({ year: Number(key.slice(0, 4)), monthIndex: Number(key.slice(5, 7)) - 1 });
 
 /** Claim-এর UUID থেকে deterministic batch_id (SHA-256 -> UUID আকারে) — re-approve idempotent */
 const deterministicBatchId = async (claimUuid: string): Promise<string> => {
@@ -172,12 +163,8 @@ export interface ApproveClaimInput {
 
 export const claimService = {
   async getMemberFeeInfo(memberId: string): Promise<{ memberName: string; monthlyFee: number }> {
-    const [{ data: memberData }, monthlyFee] = await Promise.all([
-      supabase.from('members').select('name').eq('id', memberId).maybeSingle(),
-      memberDueService.getMemberMonthlyFee(memberId),
-    ]);
-    const memberName = memberData ? (memberData.name || '') : '';
-    return { memberName, monthlyFee };
+    const wealth = await getMemberCycleWealth(memberId);
+    return { memberName: wealth.memberName ?? '', monthlyFee: wealth.monthlyFee };
   },
 
   /**
@@ -239,22 +226,20 @@ export const claimService = {
    *  • pending claim থাকলে kind = 'claimed'
    */
   async getClaimableMonths(memberId: string, monthlyFee?: number): Promise<ClaimableMonth[]> {
-    const { startMonth, startYear } = await getSomityStart();
-    const [status, claims] = await Promise.all([
-      memberDueService.getMemberFeeStatus(memberId, startMonth, startYear),
+    const [wealth, claims] = await Promise.all([
+      getMemberCycleWealth(memberId),
       readClaims([{ column: 'member_id', value: memberId }]),
     ]);
-    const fee = monthlyFee ?? status.monthlyFee;
+    const fee = monthlyFee ?? wealth.monthlyFee;
 
     const pending = new Map<string, string>();
     claims.filter((c) => c.status === 'pending').forEach((c) => c.months.forEach((m) => pending.set(keyOf(m), c.claimId)));
 
-    return status.dueMonths.map((m: YM) => {
-      const idx = monthIdx(m.month);
-      const key = monthKey(m.year, idx);
+    return wealth.dueMonths.map((key) => {
+      const { year, monthIndex: idx } = parseKey(key);
       const claimId = pending.get(key);
       return {
-        key, year: m.year, month: MONTHS[idx], monthBn: MONTHS_BN[idx], amount: fee,
+        key, year, month: MONTHS[idx], monthBn: MONTHS_BN[idx], amount: fee,
         kind: claimId ? 'claimed' as const : 'due' as const, claimId,
       };
     });
@@ -262,15 +247,14 @@ export const claimService = {
 
   /** Profile এর ১২ মাসের strip + বকেয়ার হিসাব */
   async getFeeSnapshot(memberId: string, monthlyFee?: number): Promise<FeeSnapshot> {
-    const { startMonth, startYear } = await getSomityStart();
-    const [status, claims] = await Promise.all([
-      memberDueService.getMemberFeeStatus(memberId, startMonth, startYear),
+    const [wealth, claims] = await Promise.all([
+      getMemberCycleWealth(memberId),
       readClaims([{ column: 'member_id', value: memberId }]),
     ]);
-    const fee = monthlyFee ?? status.monthlyFee;
+    const fee = monthlyFee ?? wealth.monthlyFee;
 
-    const paid = new Set(status.paidMonths.map(keyOf));
-    const due = new Set(status.dueMonths.map(keyOf));
+    const paid = new Set(wealth.paidMonths);
+    const due = new Set(wealth.dueMonths);
     const review = new Set<string>();
     claims.filter((c) => c.status === 'pending').forEach((c) => c.months.forEach((m) => review.add(keyOf(m))));
 
@@ -283,11 +267,11 @@ export const claimService = {
       strip.push({ key, label: MONTHS_BN[monthIndex], status: st });
     }
 
-    const dueMonths: ClaimableMonth[] = status.dueMonths
-      .filter((m: YM) => !review.has(keyOf(m)))
-      .map((m: YM) => {
-        const idx = monthIdx(m.month);
-        return { key: keyOf(m), year: m.year, month: m.month, monthBn: MONTHS_BN[idx], amount: fee, kind: 'due' as const };
+    const dueMonths: ClaimableMonth[] = wealth.dueMonths
+      .filter((key) => !review.has(key))
+      .map((key) => {
+        const { year, monthIndex: idx } = parseKey(key);
+        return { key, year, month: MONTHS[idx], monthBn: MONTHS_BN[idx], amount: fee, kind: 'due' as const };
       });
     const reviewAmount = claims.filter((c) => c.status === 'pending').reduce((s, c) => s + c.totalAmount, 0);
 

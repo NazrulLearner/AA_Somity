@@ -140,7 +140,12 @@ const PaymentMethodCard: React.FC<{
 );
 
 const FeesDashboard: React.FC = () => {
-  const { somityInfo } = useAuth();
+  const { somityInfo, userData } = useAuth();
+  // Overview সবার জন্য (Nazrul 2026-12-29); plain member-কে staff-only
+  // Entry/Member Dues button দেখালে guard তাকে dashboard-এ ফেরত পাঠাবে,
+  // তাই member-এর জন্য Claim Fee button।
+  const isPlainMember = userData?.role === 'member';
+  const canEntry = ['super_admin', 'admin', 'cashier', 'collector'].includes(userData?.role ?? '');
   const { settings } = useSomitySettings();
   const [summary, setSummary] = useState<FeeSummary | null>(null);
   const [recentTransactions, setRecentTransactions] = useState<FeeTransaction[]>([]);
@@ -304,8 +309,14 @@ const FeesDashboard: React.FC = () => {
 
         {/* Action Buttons */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <ActionButton title="ফি জমা দিন" icon={<PlusCircle className="h-5 w-5" />} href="/contributions/entry" color="bg-gradient-to-r from-green-500 to-emerald-600" description="নতুন ফি জমা" />
-          <ActionButton title="বকেয়া ফি" icon={<AlertCircle className="h-5 w-5" />} href="/contributions/pending" color="bg-gradient-to-r from-red-500 to-rose-600" description="বকেয়া তালিকা" />
+          {canEntry && (
+            <ActionButton title="ফি জমা দিন" icon={<PlusCircle className="h-5 w-5" />} href="/contributions/entry" color="bg-gradient-to-r from-green-500 to-emerald-600" description="নতুন ফি জমা" />
+          )}
+          {isPlainMember ? (
+            <ActionButton title="Claim Fee" icon={<PlusCircle className="h-5 w-5" />} href="/contributions/claim" color="bg-gradient-to-r from-green-500 to-emerald-600" description="আমি ফি দিয়েছি জানান" />
+          ) : (
+            <ActionButton title="বকেয়া ফি" icon={<AlertCircle className="h-5 w-5" />} href="/members/ledger" color="bg-gradient-to-r from-red-500 to-rose-600" description="Member Dues — সবার বকেয়া" />
+          )}
           <ActionButton title="ইতিহাস" icon={<History className="h-5 w-5" />} href="/contributions/history" color="bg-gradient-to-r from-blue-500 to-indigo-600" description="সকল লেনদেন" />
           <ActionButton title="রিপোর্ট" icon={<BarChart3 className="h-5 w-5" />} href="/contributions/reports" color="bg-gradient-to-r from-purple-500 to-pink-600" description="বিশ্লেষণ" />
         </div>

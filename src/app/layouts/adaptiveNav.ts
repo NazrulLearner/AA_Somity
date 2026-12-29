@@ -98,8 +98,6 @@ const TITLES: Record<string, string> = {
   "/contributions/history": "চাঁদা হিস্ট্রি",
   "/contributions/claim": "চাঁদা ক্লেইম",
   "/contributions/claims": "ফি ক্লেইম যাচাই",
-  "/contributions/pending": "অপেক্ষমাণ চাঁদা",
-  "/contributions/due-list": "বকেয়া তালিকা",
   "/contributions/collection-status": "আদায়ের অবস্থা",
   "/contributions/renewal": "নবায়ন",
   "/contributions/reports": "চাঁদা রিপোর্ট",

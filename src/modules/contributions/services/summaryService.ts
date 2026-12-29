@@ -5,8 +5,8 @@
 // ⚠️ RLS: Supabase policies for contributions and members
 
 import { supabase } from '../../../services/supabase/client';
-import { parseFiscalYearStart, calculateCollectionRate } from '../../../utils/calculations/contributionCalculator';
-import { memberDueService } from './memberDueService';
+import { calculateCollectionRate } from '../../../utils/calculations/contributionCalculator';
+import { getAllMembersCycleWealth } from './feeCycleService';
 import type { FeeSummary, FeeTransaction } from '../../../types';
 
 /** Supabase undefined সহ্য করে না */
@@ -61,20 +61,10 @@ const mapTransaction = (data: any): FeeTransaction => ({
   advanceMonths: data.advance_months || [],
 });
 
-const somityStart = async (): Promise<{ startMonth: string; startYear: number }> => {
-  try {
-    const { data } = await supabase.from('somity_settings').select('financial').single();
-    const fiscalYearStart = data?.financial?.fiscalYearStart || 'July-2021';
-    return parseFiscalYearStart(fiscalYearStart);
-  } catch {
-    return parseFiscalYearStart('July-2021');
-  }
-};
-
 export const summaryService = {
-  async getFeeSummary(startMonth: string, startYear: number): Promise<FeeSummary> {
+  // startMonth/startYear আগের API-র জন্য রাখা — বকেয়া এখন cycle হিসাবেই হয়
+  async getFeeSummary(_startMonth: string, _startYear: number): Promise<FeeSummary> {
     try {
-      const { startMonth: sMonth, startYear: sYear } = parseFiscalYearStart(`${startMonth}-${startYear}`);
 
       // Get active members
       const { data: membersData, error: membersError } = await supabase
@@ -105,16 +95,12 @@ export const summaryService = {
       });
       const lastMonthCollection = lastMonthTransactions.reduce((sum, t) => sum + (t.feeAmount || 0), 0);
 
-      let totalDue = 0;
-      let pendingMembers = 0;
-
-      for (const member of (membersData as { id: string }[]) || []) {
-        const status = await memberDueService.getMemberFeeStatus(member.id, sMonth, sYear);
-        if (status.totalDue > 0) {
-          totalDue += status.totalDue;
-          pendingMembers++;
-        }
-      }
+      // বকেয়া: Member Dues-এর একই cycle হিসাব (চলতি cycle-এর শুরু থেকে
+      // চলতি মাস পর্যন্ত) — পুরনো 2021-থেকে-গোনা
+      // ভুল হিসাব আর নয়।
+      const wealthRows = await getAllMembersCycleWealth();
+      const totalDue = wealthRows.reduce((sum, w) => sum + w.dueAmount, 0);
+      const pendingMembers = wealthRows.filter((w) => w.dueAmount > 0).length;
 
       const collectionRate = calculateCollectionRate(totalCollected, totalDue);
 

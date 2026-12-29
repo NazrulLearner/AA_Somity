@@ -11,21 +11,24 @@ export const contributionsMenu = [
         label: "Overview",
         path: "/contributions",
         icon: "layout-dashboard",
-        roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "super_admin"],
+        // Nazrul 2026-12-29: Overview সবার জন্য — member-রাও মোট জমা/বকেয়া দেখবে
+        roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "member", "super_admin"],
       },
       {
         key: "contribution_claim",            // NEW
         label: "Claim Fee",
         path: "/contributions/claim",
         icon: "hand-coins",
-        roles: ["member"],
+        // Nazrul 2026-12-29: Claim Fee সবার জন্য
+        roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "member", "super_admin"],
       },
       {
         key: "contribution_entry",
         label: "Contribution Entry",
         path: "/contributions/entry",
         icon: "plus-circle",
-        roles: ["admin", "manager", "cashier", "accountant", "super_admin"],
+        // Nazrul 2026-12-29: Entry শুধু super_admin/admin/cashier/collector
+        roles: ["super_admin", "admin", "cashier", "collector"],
       },
       {
         key: "contribution_history",
@@ -42,25 +45,11 @@ export const contributionsMenu = [
         roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "super_admin"],
       },
       {
-        key: "pending_contributions",
-        label: "Pending",
-        path: "/contributions/pending",
-        icon: "clock",
-        roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "super_admin"],
-      },
-      {
         key: "collection_status",
         label: "Collection Status",
         path: "/contributions/collection-status",
         icon: "file-chart",
         roles: ["admin", "super_admin"],
-      },
-      {
-        key: "due_list",
-        label: "বকেয়া তালিকা",
-        path: "/contributions/due-list",
-        icon: "bell",
-        roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "super_admin"],
       },
       {
         key: "contribution_renewal",
@@ -74,7 +63,8 @@ export const contributionsMenu = [
         label: "Reports",
         path: "/contributions/reports",
         icon: "bar-chart",
-        roles: ["admin", "super_admin"],
+        // Nazrul 2026-12-29: Reports সবার জন্য; member শুধু নিজেরটা দেখবে (page-এ scope করা)
+        roles: ["admin", "president", "manager", "cashier", "accountant", "collector", "member", "super_admin"],
       },
     ],
   },

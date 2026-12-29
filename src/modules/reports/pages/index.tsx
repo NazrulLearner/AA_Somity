@@ -28,7 +28,7 @@ const ReportsHub: React.FC = () => {
         <LinkCard to="/reports/export" title="ডেটা এক্সপোর্ট (CSV)" hint="Excel-এ খোলার মতো ফাইল ডাউনলোড" />
         <LinkCard to="/finance-reports" title="আর্থিক রিপোর্ট (Finance)" hint="ব্যাংক, লেজার, সম্পদ ও মুনাফা ভাগ" />
         <LinkCard to="/contributions/reports" title="চাঁদা রিপোর্ট" hint="মাসিক চাঁদার বিস্তারিত" />
-        <LinkCard to="/contributions/due-list" title="বকেয়া তালিকা" hint="কে কোন মাসের চাঁদা বাকি" />
+        <LinkCard to="/members/ledger" title="Member Dues" hint="কে কোন মাসের চাঁদা বাকি" />
         <LinkCard to="/financing/reports" title="ফাইন্যান্সিং রিপোর্ট" hint="ঋণ মডিউলের রিপোর্ট" />
         <LinkCard to="/cashier/monthly-closing" title="মাসিক ক্লোজিং" hint="মাস শেষের হিসাব মেলানো" />
       </div>

@@ -1,6 +1,7 @@
 // src/pages/fees/FeesReports.tsx
 import React, { useState, useEffect } from 'react';
 import { useSomitySettings } from '../../../app/context/SomitySettingsProvider';
+import { useAuth } from '../../../app/providers/AuthProvider';
 import { feesService } from '../services/contributionService';
 import { 
   Download, 
@@ -11,6 +12,12 @@ import type { FeeTransaction } from '../../../types';
 
 const FeesReports: React.FC = () => {
   useSomitySettings();
+  const { userData, currentMember } = useAuth();
+  // Nazrul 2026-12-29: Reports সবার জন্য, কিন্তু plain member শুধু নিজের জমা
+  // দেখবে; staff সব সদস্যেরটা দেখবে। t.memberId = member_number (fallback uuid),
+  // তাই দুটো পরিচয় দিয়েই মেলানো হয়। Member record link না থাকলে কিছুই দেখাবে না।
+  const isPlainMember = userData?.role === 'member';
+  const ownIds = [currentMember?.memberId, currentMember?.id, userData?.memberId].filter(Boolean);
   const [transactions, setTransactions] = useState<FeeTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [dateFrom, setDateFrom] = useState('');
@@ -38,7 +45,9 @@ const FeesReports: React.FC = () => {
   };
 
   const getFilteredTransactions = () => {
-    let filtered = [...transactions];
+    let filtered = isPlainMember
+      ? transactions.filter(t => ownIds.includes(t.memberId))
+      : [...transactions];
     
     if (reportType === 'daily' && dateFrom) {
       const fromDate = new Date(dateFrom);
@@ -127,7 +136,9 @@ const FeesReports: React.FC = () => {
       <div className="max-w-7xl mx-auto">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-blue-600">ফি রিপোর্ট</h1>
-          <p className="text-gray-500 mt-2">ফি জমার বিভিন্ন রিপোর্ট বিশ্লেষণ করুন</p>
+          <p className="text-gray-500 mt-2">
+            {isPlainMember ? 'শুধু আপনার নিজের জমা দেখানো হচ্ছে' : 'ফি জমার বিভিন্ন রিপোর্ট বিশ্লেষণ করুন'}
+          </p>
         </div>
 
         {/* Filters */}
