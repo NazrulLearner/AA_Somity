@@ -28,7 +28,8 @@ import {
 } from '../../contributions/services/feeCycleService';
 import { AllDueCard, NoticeCard } from '../components/LedgerCards';
 import {
-  ExportMenu, LedgerButton, MemberAvatar, MemberSearchBox,
+  ExportMenu, LedgerButton, MemberAvatar,
+  MemberSearchBox,
 } from '../components/LedgerWidgets';
 import {
   bnMonthYear, buildAllDueText, buildNoticeText, copyText,
