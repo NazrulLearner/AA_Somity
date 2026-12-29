@@ -152,7 +152,6 @@ const MemberLedger: React.FC = () => {
   const wealth = wealthByMember.get(memberId) ?? extraWealth;
   const elapsedMonths = wealth ? cycleMonthList(wealth.cycle) : [];
   const paidSet = new Set(wealth?.paidMonths ?? []);
-  const dueSet = new Set(wealth?.dueMonths ?? []);
   const thisMonth = currentMonthKey();
 
   const allRows = useMemo(() => {

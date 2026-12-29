@@ -35,6 +35,10 @@ const DocumentVault: React.FC = () => {
       setFormError('শিরোনাম ও প্রাইভেট লিংক দুটোই দিন।');
       return;
     }
+    if (!/^https:\/\//i.test(form.file_url.trim())) {
+      setFormError('লিংক https:// দিয়ে শুরু হতে হবে।');
+      return;
+    }
     const member = members.find((m) => m.id === form.member_id);
     setSaving(true); setFormError(null);
     const res = await createDocument({

@@ -315,7 +315,6 @@ export const createMember = async (params: CreateMemberParams): Promise<string> 
     }
 
     if (error) throw mapMemberDbError(error, memberNumber);
-    console.log('✅ Member created successfully in Supabase:', inserted?.id);
     return inserted.id;
   } catch (err: any) {
     console.error('❌ Error creating member:', err);
@@ -509,7 +508,6 @@ export const updateMember = async (idOrMemberNumber: string, updates: Partial<Cr
     }
 
     if (error) throw mapMemberDbError(error, updates.memberId);
-    console.log('✅ Member updated successfully:', id);
   } catch (err: any) {
     console.error('❌ Error updating member:', err);
     throw mapMemberDbError(err, updates.memberId);
@@ -529,7 +527,6 @@ export const deleteMember = async (idOrMemberNumber: string): Promise<void> => {
       .eq('id', id);
 
     if (error) throw error;
-    console.log('✅ Member deleted successfully:', id);
   } catch (err: any) {
     console.error('❌ Error deleting member:', err);
     throw new Error(err.message || 'সদস্য ডিলিট করতে সমস্যা হয়েছে');
@@ -554,7 +551,6 @@ export const updateMemberPhoto = async (idOrMemberNumber: string, photoFile: Fil
       .eq('id', id);
 
     if (error) throw error;
-    console.log('✅ Member photo updated successfully:', id);
     return compressed;
   } catch (err: any) {
     console.error('❌ Error updating member photo:', err);

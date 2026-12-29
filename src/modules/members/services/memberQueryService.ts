@@ -160,7 +160,6 @@ export const memberQueryService = {
 
       if (error) throw error;
 
-      console.log(`✅ Loaded ${data?.length || 0} members from Supabase`);
       return data || [];
     } catch (error: any) {
       console.error('Error getting members from Supabase:', error);

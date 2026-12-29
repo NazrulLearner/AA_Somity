@@ -292,10 +292,6 @@ const AddMember = () => {
   });
 
   const errorEntries = Object.entries(errors).filter(([, msg]) => msg);
-  const firstErrorStep = errorEntries.length
-    ? Math.min(...errorEntries.map(([field]) => FIELD_META[field]?.step ?? currentStep))
-    : null;
-
   const jumpToField = (field: string) => {
     const step = FIELD_META[field]?.step;
     if (step) setCurrentStep(step);
@@ -329,7 +325,6 @@ const AddMember = () => {
   const validateStep = (step: number) => reportErrors(collectStepErrors(step), false);
   const validateStep1 = () => validateStep(1);
   const validateStep2 = () => validateStep(2);
-  const validateStep3 = () => validateStep(3);
 
   // Validate Member ID format
   const validateMemberId = useCallback((value: string) => {
@@ -474,7 +469,7 @@ const AddMember = () => {
         <div className="mb-4 text-center">
           <h1 className="mb-2 text-xl sm:text-2xl font-bold text-gray-800 flex items-center justify-center gap-2">
             <Users className="text-green-600 h-5 w-5 sm:h-6 sm:w-6" />
-            নতুন সদস্য যোগ করুন
+            Add Member
           </h1>
           <p className="text-xs sm:text-sm text-gray-600">সদস্য নিবন্ধন প্রক্রিয়া পূরণ করুন</p>
           {somityInfo && (

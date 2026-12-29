@@ -28,6 +28,9 @@ export const memberPermissions = {
   // ID Card print — শুধু admin
   canPrintIdCard: ["super_admin", "admin"],
 
+  // All Members Excel export (phone + email যায়) — শুধু admin
+  canExportMembers: ["super_admin", "admin"],
+
   // Member self-service (selfProfile.constants.ts এর policy = 'edit' field গুলো)
   canEditOwnContact: ["member"],
   canRequestProfileChange: ["member"],

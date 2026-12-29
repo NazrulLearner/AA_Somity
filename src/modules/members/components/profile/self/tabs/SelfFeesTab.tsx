@@ -28,7 +28,6 @@ const SelfFeesTab: React.FC<Props> = ({ data, claims, onSubmitClaim, onWithdraw,
   const handleWithdraw = (claimId: string) => {
     onWithdraw?.(claimId);
     // Simple toast feedback; replace with proper toast system
-    console.log(`Claim withdrawn: ${claimId}`);
   };
 
   return (

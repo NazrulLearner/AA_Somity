@@ -8,6 +8,8 @@ interface SearchFilterProps {
   statusFilter: string;
   onStatusFilterChange: (value: string) => void;
   onExport: (type: 'pdf' | 'excel') => void;
+  // Excel export-এ phone + email যায় — শুধু admin/super_admin (permissions.canExportMembers)
+  canExport?: boolean;
 }
 
 const SearchFilter = ({
@@ -16,6 +18,7 @@ const SearchFilter = ({
   statusFilter,
   onStatusFilterChange,
   onExport,
+  canExport = false,
 }: SearchFilterProps) => {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -68,7 +71,8 @@ const SearchFilter = ({
             </select>
           </div>
 
-          {/* Export button (Right) */}
+          {/* Export button (Right) — শুধু admin/super_admin */}
+          {canExport && (
           <div className="relative" ref={ref}>
             <button
               type="button"
@@ -109,6 +113,7 @@ const SearchFilter = ({
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
     </div>

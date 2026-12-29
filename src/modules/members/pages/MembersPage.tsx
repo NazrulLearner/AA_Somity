@@ -36,9 +36,7 @@ const MemberList = () => {
   const fetchMembers = async () => {
     try {
       setLoading(true);
-      console.log('Fetching all members...');
       const membersData = await memberService.getSimpleMembers();
-      console.log('Members data received:', membersData?.length || 0);
       setMembers(membersData || []);
     } catch (error) {
       console.error('Error fetching members:', error);
@@ -83,7 +81,15 @@ const MemberList = () => {
   };
 
   const handleDeleteMember = async (memberId: string) => {
-    if (!window.confirm('আপনি কি নিশ্চিত এই সদস্যকে ডিলিট করতে চান?')) return;
+    const target = members.find((m) => m.id === memberId);
+    const who = target
+      ? `${target.fullName}${target.memberId ? ` (সদস্য নম্বর: ${target.memberId})` : ''}`
+      : 'এই সদস্য';
+    if (!window.confirm(
+      `⚠️ সতর্কতা: ${who}-কে স্থায়ীভাবে ডিলিট করা হবে।\n\n` +
+      'এই কাজটি আর ফেরত আনা যাবে না (undo নেই)।\n\n' +
+      'আপনি কি সত্যিই ডিলিট করতে চান?'
+    )) return;
 
     try {
       await memberService.deleteMember(memberId);
@@ -95,6 +101,8 @@ const MemberList = () => {
   };
 
   const handleExport = (type: 'pdf' | 'excel') => {
+    // Excel-এ phone + email যায় — শুধু admin/super_admin
+    if (!memberPermissions.canExportMembers.includes(userData?.role || 'member')) return;
     if (type === 'excel') {
       exportMembersToExcel(filteredMembers);
     }
@@ -131,10 +139,10 @@ const MemberList = () => {
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between">
             <div className="mb-4 lg:mb-0">
               <h1 className="text-3xl font-bold bg-gradient-to-r from-green-600 to-blue-600 bg-clip-text text-transparent">
-                সদস্য ব্যবস্থাপনা
+                All Members
               </h1>
               <p className="text-gray-600 mt-2">
-                {somityInfo?.name || 'সোমিটি'} - সকল সদস্য এক জায়গায় দেখুন ও পরিচালনা করুন
+                {somityInfo?.name || 'সমিতি'} - সকল সদস্য এক জায়গায় দেখুন ও পরিচালনা করুন
               </p>
             </div>
             <div className="flex gap-3">
@@ -174,6 +182,7 @@ const MemberList = () => {
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
           onExport={handleExport}
+          canExport={memberPermissions.canExportMembers.includes(userRole)}
         />
 
         {/* Member Table */}

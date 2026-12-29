@@ -1,5 +1,4 @@
 // src/components/Members/memberList/MemberTable.tsx
-import { motion } from 'framer-motion';
 import { formatPhoneDisplay } from '../../utils/phone';
 import {
   Eye,
@@ -285,6 +284,7 @@ const MemberTable = ({ members = [], onView, onDelete, userRole }: MemberTablePr
                         >
                           <Eye size={18} />
                         </button>
+                        {memberPermissions.canDeleteMember.includes(userRole ?? '') && (
                         <button
                           onClick={() => onDelete(member.id)}
                             className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-all hover:scale-105 bg-white border border-rose-200 shadow-sm flex-shrink-0"
@@ -292,6 +292,7 @@ const MemberTable = ({ members = [], onView, onDelete, userRole }: MemberTablePr
                           >
                             <Trash2 size={18} />
                           </button>
+                        )}
                       </div>
                     </td>
                   </tr>
