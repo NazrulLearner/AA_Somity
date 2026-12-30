@@ -608,7 +608,7 @@ export async function getRecentContributions(
   const withCycleCols = await supabase
     .from('contributions')
     .select(
-      'id, member_id, type, amount, month, year, fee_month, cycle_id, date, status, notes, collector_id, created_at, batch_id, receipt_number, members(name, member_number)',
+      'id, member_id, type, amount, month, year, fee_month, cycle_id, date, status, notes, collector_id, created_at, batch_id, receipt_number, members!contributions_member_id_fkey(name, member_number)',
     )
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })
@@ -622,7 +622,7 @@ export async function getRecentContributions(
   const legacy = await supabase
     .from('contributions')
     .select(
-      'id, member_id, type, amount, month, year, date, status, notes, collector_id, created_at, members(name, member_number)',
+      'id, member_id, type, amount, month, year, date, status, notes, collector_id, created_at, members!contributions_member_id_fkey(name, member_number)',
     )
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })

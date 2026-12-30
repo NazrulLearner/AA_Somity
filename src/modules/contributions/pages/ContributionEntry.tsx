@@ -68,7 +68,7 @@ const fallbackMonths = (upTo: string): string[] => {
   return out;
 };
 
-interface RecentRow { key: string; memberLabel: string; monthLabel: string; amount: number; dateLabel: string }
+interface RecentRow { key: string; memberLabel: string; monthLabel: string; amount: number; dateLabel: string; receiptNumber: string | null }
 // এক entry (batch) এক লাইনে: "অক্টোবর 2026 – ডিসেম্বর 2026 · 3 মাস · ৳4,500"
 const normalizeRecent = (rows: unknown): RecentRow[] => {
   if (!Array.isArray(rows)) return [];
@@ -80,7 +80,7 @@ const normalizeRecent = (rows: unknown): RecentRow[] => {
     if (!groups.has(key)) { groups.set(key, []); order.push(key); }
     groups.get(key)!.push(r);
   });
-  return order.slice(0, 8).map((key) => {
+  return order.slice(0, 5).map((key) => {
     const list = groups.get(key)!;
     const sorted = [...list].sort((a, b) =>
       String(a.feeMonth ?? a.fee_month ?? '').localeCompare(String(b.feeMonth ?? b.fee_month ?? '')));
@@ -91,12 +91,13 @@ const normalizeRecent = (rows: unknown): RecentRow[] => {
     const d = r.date ? new Date(r.date) : null;
     return {
       key,
-      memberLabel: r.memberName ?? (r.memberNumber ? `সদস্য ${r.memberNumber}` : 'সদস্য'),
+      memberLabel: r.memberName ? (r.memberNumber ? `${r.memberName} (${r.memberNumber})` : r.memberName) : (r.memberNumber ? `সদস্য ${r.memberNumber}` : 'সদস্য'),
       monthLabel: months.length > 1
         ? `${monthLabelBn(months[0])} – ${monthLabelBn(months[months.length - 1])} · ${months.length} মাস`
         : months.length === 1 ? monthLabelBn(months[0]) : '—',
       amount: sorted.reduce((sum, x) => sum + Number(x.amount ?? 0), 0),
       dateLabel: d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('bn-BD') : '—',
+      receiptNumber: r.receiptNumber ?? r.receipt_number ?? null,
     };
   });
 };
@@ -132,14 +133,22 @@ const ContributionEntry: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [recent, setRecent] = useState<RecentRow[]>([]);
+  const [recentLoading, setRecentLoading] = useState(true);
+  const [recentError, setRecentError] = useState<string | null>(null);
   const batchIdRef = useRef<string>(crypto.randomUUID());
 
   const migrationMissing = options?.migrationMissing ?? false;
   const blocked = cycleMissing || migrationMissing;
 
   const loadRecent = useCallback(async () => {
-    try { setRecent(normalizeRecent(await getRecentContributions(8))); }
-    catch { setRecent([]); }
+    setRecentLoading(true);
+    setRecentError(null);
+    try { setRecent(normalizeRecent(await getRecentContributions(5))); }
+    catch (err) {
+      console.error('recent contributions load failed:', err);
+      setRecent([]);
+      setRecentError('সাম্প্রতিক জমা লোড করা যায়নি।');
+    } finally { setRecentLoading(false); }
   }, []);
 
   useEffect(() => {
@@ -736,19 +745,48 @@ const ContributionEntry: React.FC = () => {
           <h2 className="font-semibold text-gray-900">সাম্প্রতিক জমা</h2>
           <Link to="/contributions/history" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-emerald-800">সব ইতিহাস →</Link>
         </div>
-        {recent.length === 0 ? (
+        {recentLoading ? (
+          <p className="flex items-center gap-2 text-sm text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" /> সাম্প্রতিক জমা লোড হচ্ছে…
+          </p>
+        ) : recentError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm font-medium text-red-700">{recentError}</p>
+            <button type="button" onClick={() => void loadRecent()}
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-emerald-800 px-4 text-sm font-semibold text-emerald-800">
+              আবার চেষ্টা করুন
+            </button>
+          </div>
+        ) : recent.length === 0 ? (
           <p className="text-sm text-gray-500">এখনো কোনো জমা রেকর্ড হয়নি।</p>
         ) : (
           <ul className="divide-y divide-gray-100">
-            {recent.map((r) => (
-              <li key={r.key} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-gray-900">{r.memberLabel}</p>
-                  <p className="text-xs text-gray-500">{r.monthLabel} · {r.dateLabel}</p>
-                </div>
-                <span className="shrink-0 font-semibold text-emerald-800">{fmtBDT(r.amount)}</span>
-              </li>
-            ))}
+            {recent.map((r) => {
+              const inner = (
+                <>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-gray-900">{r.memberLabel}</p>
+                    <p className="text-xs text-gray-500">
+                      {r.monthLabel} · {r.dateLabel}
+                      {r.receiptNumber ? ` · রসিদ ${r.receiptNumber}` : ''}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-semibold text-emerald-800">{fmtBDT(r.amount)}</span>
+                </>
+              );
+              return (
+                <li key={r.key}>
+                  {r.receiptNumber ? (
+                    <Link to={`/contributions/receipt/${encodeURIComponent(r.receiptNumber)}`}
+                      className="flex min-h-[44px] items-center justify-between gap-3 py-2.5">
+                      {inner}
+                    </Link>
+                  ) : (
+                    <div className="flex min-h-[44px] items-center justify-between gap-3 py-2.5">{inner}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
