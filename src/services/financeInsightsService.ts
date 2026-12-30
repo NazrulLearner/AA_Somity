@@ -18,6 +18,7 @@ export interface MemberRow {
 export interface ContributionRow {
   id: string; member_id: string; amount: number; month: number; year: number;
   date: string; type: string | null; status: string | null; receipt_number: string | null;
+  batch_id: string | null; fee_month: string | null;
 }
 export interface DepositRow {
   id: string; amount: number; date: string; status: string | null;
@@ -79,7 +80,7 @@ export async function fetchFinanceData(): Promise<FinanceData> {
     ),
     fetchTable<ContributionRow>(
       'চাঁদা/জমা',
-      supabase.from('contributions').select('id,member_id,amount,month,year,date,type,status,receipt_number').in('status', PAID_STATUSES),
+      supabase.from('contributions').select('id,member_id,amount,month,year,date,type,status,receipt_number,batch_id,fee_month').in('status', PAID_STATUSES),
       failures,
     ),
     fetchTable<DepositRow>(

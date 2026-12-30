@@ -80,6 +80,8 @@ export interface RecentContribution {
   notes: string | null;
   collectorId: string | null;
   createdAt: string | null;
+  batchId: string | null;
+  receiptNumber: string | null;
 }
 
 export interface RenewalPreviewRow {
@@ -571,6 +573,8 @@ export async function recordContribution(
     notes: data.notes ?? null,
     collectorId: data.collector_id ?? null,
     createdAt: data.created_at ?? null,
+    batchId: null,
+    receiptNumber: null,
   };
 }
 
@@ -593,6 +597,8 @@ function mapRecent(row: any): RecentContribution {
     notes: row.notes ?? null,
     collectorId: row.collector_id ?? null,
     createdAt: row.created_at ?? null,
+    batchId: row.batch_id ?? null,
+    receiptNumber: row.receipt_number ?? null,
   };
 }
 
@@ -602,11 +608,11 @@ export async function getRecentContributions(
   const withCycleCols = await supabase
     .from('contributions')
     .select(
-      'id, member_id, type, amount, month, year, fee_month, cycle_id, date, status, notes, collector_id, created_at, members(name, member_number)',
+      'id, member_id, type, amount, month, year, fee_month, cycle_id, date, status, notes, collector_id, created_at, batch_id, receipt_number, members(name, member_number)',
     )
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })
-    .limit(limit);
+    .limit(limit * 6);
 
   if (!withCycleCols.error) return (withCycleCols.data ?? []).map(mapRecent);
   if (!isMissingCycleTableError(withCycleCols.error)) throw withCycleCols.error;

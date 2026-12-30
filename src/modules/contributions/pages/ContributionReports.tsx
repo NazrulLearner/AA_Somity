@@ -74,6 +74,7 @@ const FeesReports: React.FC = () => {
   const totalAmount = filteredTransactions.reduce((sum, t) => sum + t.feeAmount, 0);
   const totalTransactions = filteredTransactions.length;
   const avgAmount = totalTransactions > 0 ? Math.round(totalAmount / totalTransactions) : 0;
+  const totalMonths = filteredTransactions.reduce((sum, t) => sum + (t.monthsPaid || 1), 0);
 
   const paymentMethodStats = filteredTransactions.reduce((acc, t) => {
     acc[t.payType] = (acc[t.payType] || 0) + 1;
@@ -218,11 +219,11 @@ const FeesReports: React.FC = () => {
             <p className="text-2xl font-bold text-green-600">৳{totalAmount.toLocaleString()}</p>
           </div>
           <div className="bg-white rounded-2xl shadow-sm p-5">
-            <p className="text-sm text-gray-500">মোট লেনদেন</p>
+            <p className="text-sm text-gray-500">মোট জমা (entry) · {totalMonths} মাস</p>
             <p className="text-2xl font-bold text-blue-600">{totalTransactions}</p>
           </div>
           <div className="bg-white rounded-2xl shadow-sm p-5">
-            <p className="text-sm text-gray-500">গড় জমা</p>
+            <p className="text-sm text-gray-500">গড় জমা (প্রতি entry)</p>
             <p className="text-2xl font-bold text-purple-600">৳{avgAmount.toLocaleString()}</p>
           </div>
           <div className="bg-white rounded-2xl shadow-sm p-5">

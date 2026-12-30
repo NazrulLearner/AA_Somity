@@ -11,24 +11,41 @@ import { getContributionHistory, type ContributionHistoryRow } from './contribut
 // legacy FeeTransaction shape Overview/Reports/Receipt still consume.
 // Previously raw rows were spread as-is, so memberName/receiptId/payType
 // were undefined and pages crashed on .toLowerCase().
-const mapHistoryRowToFeeTransaction = (r: ContributionHistoryRow): FeeTransaction => {
-  const [year, month] = (r.feeMonth ?? '').split('-').map(Number);
+const BN_MONTH_NAMES = ['জানুয়ারি','ফেব্রুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];
+const monthBn = (ym: string): string => {
+  const [y, m] = ym.split('-').map(Number);
+  return m >= 1 && m <= 12 ? `${BN_MONTH_NAMES[m - 1]} ${y}` : ym;
+};
+
+// এক entry (batch) = এক FeeTransaction: 3 মাসের জমা screen-এ একটাই
+// record দেখাবে (Oct–Dec · 3 মাস · মোট টাকা), আলাদা আলাদা নয়।
+// batch_id না থাকলে (legacy) প্রতিটা row আলাদা entry।
+const mapGroupToFeeTransaction = (rows: ContributionHistoryRow[]): FeeTransaction => {
+  const sorted = [...rows].sort((a, b) => (a.feeMonth ?? '').localeCompare(b.feeMonth ?? ''));
+  const r = sorted[0];
+  const months = sorted.map((x) => x.feeMonth).filter(Boolean) as string[];
+  const total = sorted.reduce((sum, x) => sum + x.amount, 0);
+  const period = months.length > 1
+    ? `${monthBn(months[0])} – ${monthBn(months[months.length - 1])} · ${months.length} মাস`
+    : months.length === 1 ? monthBn(months[0]) : '';
+  const [fromYear, fromMonth] = (months[0] ?? '').split('-').map(Number);
+  const [toYear, toMonth] = (months[months.length - 1] ?? '').split('-').map(Number);
   return {
-    id: r.id,
-    amount: r.amount,
-    feeAmount: r.amount,
+    id: r.batchId ?? r.id,
+    amount: total,
+    feeAmount: total,
     balanceDue: 0,
     collectionStatus: 'collected',
     status: r.status === 'completed' ? 'paid' : r.status,
     payType: r.paymentMethod ?? 'cash',
-    feeType: 'monthly',
+    feeType: months.length > 1 ? 'multiple' : 'monthly',
     isAdvancePayment: false,
     isPartialPayment: false,
     remarks: r.notes,
     createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
     updatedAt: null,
     paymentDate: r.date ? new Date(r.date) : undefined,
-    paymentPeriod: r.feeMonth ?? '',
+    paymentPeriod: period,
     receiptId: r.receiptNumber ?? r.id,
     receiptFooter: '',
     referenceNo: r.paymentReference,
@@ -50,17 +67,31 @@ const mapHistoryRowToFeeTransaction = (r: ContributionHistoryRow): FeeTransactio
     depositorId: r.collectorMemberNumber,
     depositReference: r.paymentReference,
     depositStatus: r.destinationType ?? 'collector_cash',
-    feeMonthFrom: r.feeMonth ?? '',
-    feeMonthTo: r.feeMonth ?? '',
-    feeYearFrom: year || 0,
-    feeYearTo: year || 0,
-    month: month || '',
-    monthsPaid: 1,
-    paidMonths: month ? [month] : [],
-    paidYears: year ? [year] : [],
-    paidMonthsDetails: month && year ? [{ month, year }] : [],
+    feeMonthFrom: months[0] ?? '',
+    feeMonthTo: months[months.length - 1] ?? '',
+    feeYearFrom: fromYear || 0,
+    feeYearTo: toYear || 0,
+    month: fromMonth || '',
+    monthsPaid: months.length || 1,
+    paidMonths: months.map((m) => Number(m.split('-')[1])).filter(Boolean),
+    paidYears: [...new Set(months.map((m) => Number(m.split('-')[0])).filter(Boolean))],
+    paidMonthsDetails: months.map((m) => {
+      const [year, month] = m.split('-').map(Number);
+      return { month, year };
+    }),
     advanceMonths: [],
   } as unknown as FeeTransaction;
+};
+
+const groupHistoryRows = (rows: ContributionHistoryRow[]): FeeTransaction[] => {
+  const groups = new Map<string, ContributionHistoryRow[]>();
+  const order: string[] = [];
+  rows.forEach((r) => {
+    const key = r.batchId ?? r.id;
+    if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+    groups.get(key)!.push(r);
+  });
+  return order.map((key) => mapGroupToFeeTransaction(groups.get(key)!));
 };
 export { summaryService } from './summaryService';
 
@@ -71,8 +102,11 @@ const MEMBERS_TABLE = 'members';
 export const feesService = {
   async getAllTransactions(limitCount: number = 100): Promise<FeeTransaction[]> {
     try {
-      const { rows } = await getContributionHistory(limitCount);
-      return rows.map(mapHistoryRowToFeeTransaction);
+      // batch group করলে entry সংখ্যা row-এর চেয়ে কমে; ছোট limit-এ
+      // (Overview recent) বেশি row এনে group করে limit পর্যন্ত কাটা হয়
+      const fetchCount = limitCount <= 20 ? limitCount * 6 : limitCount;
+      const { rows } = await getContributionHistory(fetchCount);
+      return groupHistoryRows(rows).slice(0, limitCount);
     } catch (error) {
       console.error('Error getting transactions:', error);
       return [];
@@ -85,7 +119,9 @@ export const feesService = {
       const found = rows.find(
         (r) => r.receiptNumber === receiptId || r.id === receiptId || r.batchId === receiptId,
       );
-      return found ? mapHistoryRowToFeeTransaction(found) : null;
+      if (!found) return null;
+      const group = found.batchId ? rows.filter((r) => r.batchId === found.batchId) : [found];
+      return mapGroupToFeeTransaction(group);
     } catch (error) {
       console.error('Error getting transaction by receipt ID:', error);
       return null;

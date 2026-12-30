@@ -179,10 +179,32 @@ const MemberLedger: React.FC = () => {
     const emptyTotals = { contrib: 0, loan: 0, repaid: 0, outstanding: 0 };
     if (!data || !memberId) return { entries: [] as Entry[], totals: emptyTotals };
     const list: Entry[] = [];
+    // এক entry (batch) এক লাইনে: "মাসিক চাঁদা — অক্টোবর 2026 – ডিসেম্বর 2026 (3 মাস)"
+    const contribGroups = new Map<string, typeof data.contributions>();
     data.contributions.filter((c) => c.member_id === memberId).forEach((c) => {
-      const typeLabel = CONTRIBUTION_TYPE_LABELS[c.type ?? ''] ?? 'চাঁদা/জমা';
-      const monthLabel = c.month >= 1 && c.month <= 12 ? ` — ${BN_MONTHS[c.month - 1]} ${c.year}` : '';
-      list.push({ date: c.date, label: `${typeLabel}${monthLabel}`, debit: 0, credit: c.amount, ref: c.receipt_number });
+      const key = c.batch_id ?? c.id;
+      if (!contribGroups.has(key)) contribGroups.set(key, []);
+      contribGroups.get(key)!.push(c);
+    });
+    contribGroups.forEach((rows) => {
+      const sorted = [...rows].sort((a, b) =>
+        String(a.fee_month ?? `${a.year}-${String(a.month).padStart(2, '0')}`)
+          .localeCompare(String(b.fee_month ?? `${b.year}-${String(b.month).padStart(2, '0')}`)));
+      const first = sorted[0];
+      const last = sorted[sorted.length - 1];
+      const typeLabel = CONTRIBUTION_TYPE_LABELS[first.type ?? ''] ?? 'চাঁদা/জমা';
+      const labelOf = (c: typeof first) =>
+        c.month >= 1 && c.month <= 12 ? `${BN_MONTHS[c.month - 1]} ${c.year}` : '';
+      const period = sorted.length > 1
+        ? ` — ${labelOf(first)} – ${labelOf(last)} (${sorted.length} মাস)`
+        : labelOf(first) ? ` — ${labelOf(first)}` : '';
+      list.push({
+        date: first.date,
+        label: `${typeLabel}${period}`,
+        debit: 0,
+        credit: sorted.reduce((sum, c) => sum + c.amount, 0),
+        ref: first.receipt_number,
+      });
     });
     data.loans.filter((l) => l.member_id === memberId).forEach((l) =>
       list.push({ date: (l.disbursed_at ?? l.created_at).slice(0, 10), label: 'ঋণ গ্রহণ', debit: l.principal_amount, credit: 0 }));

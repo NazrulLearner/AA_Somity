@@ -279,6 +279,7 @@ export interface ContributionHistoryRow {
   memberId: string;
   memberName: string;
   memberNumber: string;
+  memberPhone: string | null;
   feeMonth: string | null;
   amount: number;
   date: string | null;
@@ -318,6 +319,7 @@ function mapHistoryRow(row: any): ContributionHistoryRow {
     memberId: row.member_id,
     memberName: member?.name ?? 'সদস্য',
     memberNumber: member?.member_number ?? '',
+    memberPhone: member?.phone ?? null,
     feeMonth: monthKey(row),
     amount: Number(row.amount ?? 0),
     date: row.date ?? null,
@@ -350,7 +352,7 @@ export async function getContributionHistory(
         'receipt_number, collector_id, collector_member_id, collector_name, ' +
         'collector_member_number, payment_method, destination_type, ' +
         'destination_bank_account_id, payment_reference, batch_id, created_by, created_at, ' +
-        'member:members!contributions_member_id_fkey(name, member_number), ' +
+        'member:members!contributions_member_id_fkey(name, member_number, phone), ' +
         'collector_member:members!contributions_collector_member_id_fkey(name, member_number), ' +
         'destination_bank:bank_accounts!contributions_destination_bank_account_id_fkey(name, bank_name, account_number)',
     )
@@ -369,7 +371,7 @@ export async function getContributionHistory(
     .select(
       'id, member_id, type, amount, month, year, date, status, notes, ' +
         'receipt_number, collector_id, created_by, created_at, ' +
-        'member:members!contributions_member_id_fkey(name, member_number)',
+        'member:members!contributions_member_id_fkey(name, member_number, phone)',
     )
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })
@@ -386,11 +388,54 @@ export async function getContributionHistory(
     .select(
       'id, member_id, type, amount, month, year, date, status, notes, ' +
         'receipt_number, collector_id, created_by, created_at, ' +
-        'member:members!contributions_member_id_fkey(name, member_number)',
+        'member:members!contributions_member_id_fkey(name, member_number, phone)',
     )
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(limit);
   if (preCycle.error) throw preCycle.error;
   return { rows: (preCycle.data ?? []).map(mapHistoryRow), migrationMissing: true };
+}
+
+// ---------------------------------------------------------------------------
+// Receipt read-back: এক entry-র সব মাস (batch) একসঙ্গে।
+// id হতে পারে receipt_number, batch_id (uuid) বা একটা contribution id —
+// Entry save-এর পর receipt_number দিয়ে, History/Claim থেকেও একইভাবে খোলে।
+// ---------------------------------------------------------------------------
+
+const RECEIPT_SELECT =
+  'id, member_id, type, amount, month, year, fee_month, date, status, notes, ' +
+  'receipt_number, collector_id, collector_member_id, collector_name, ' +
+  'collector_member_number, payment_method, destination_type, ' +
+  'destination_bank_account_id, payment_reference, batch_id, created_by, created_at, ' +
+  'member:members!contributions_member_id_fkey(name, member_number, phone), ' +
+  'collector_member:members!contributions_collector_member_id_fkey(name, member_number), ' +
+  'destination_bank:bank_accounts!contributions_destination_bank_account_id_fkey(name, bank_name, account_number)';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function getReceiptBatch(id: string): Promise<ContributionHistoryRow[]> {
+  const query = (column: string, value: string) =>
+    supabase.from('contributions').select(RECEIPT_SELECT).eq(column, value)
+      .order('fee_month', { ascending: true });
+
+  // receipt_number দিয়ে খুঁজলে batch-এর সব row একসঙ্গেই আসে (এক receipt)।
+  let res = await query('receipt_number', id);
+  if (res.error) throw res.error;
+  if (!res.data?.length && UUID_RE.test(id)) {
+    res = await query('batch_id', id);
+    if (res.error) throw res.error;
+    if (!res.data?.length) {
+      res = await query('id', id);
+      if (res.error) throw res.error;
+    }
+  }
+  const rows = (res.data ?? []).map(mapHistoryRow);
+  // receipt_number মিললেও batch-এর বাকি row নিশ্চিত করতে batch দিয়ে আবার আনা
+  const batchId = rows[0]?.batchId;
+  if (batchId && rows.some((r) => r.batchId !== batchId)) {
+    const full = await query('batch_id', batchId);
+    if (!full.error && full.data?.length) return full.data.map(mapHistoryRow);
+  }
+  return rows;
 }

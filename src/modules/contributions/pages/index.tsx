@@ -108,7 +108,7 @@ const RecentTransaction: React.FC<{ transaction: FeeTransaction }> = ({ transact
         </div>
         <div>
           <p className="font-medium text-gray-900">{transaction.memberName}</p>
-          <p className="text-xs text-gray-500">{transaction.receiptId}</p>
+          <p className="text-xs text-gray-500">{transaction.paymentPeriod} · {transaction.receiptId}</p>
         </div>
       </div>
       <div className="text-right">
@@ -132,7 +132,7 @@ const PaymentMethodCard: React.FC<{
       <div className={`p-2 rounded-lg ${color}`}>
         {icon}
       </div>
-      <span className="text-xs text-gray-400">{count} টি লেনদেন</span>
+      <span className="text-xs text-gray-400">{count} টি জমা (entry)</span>
     </div>
     <p className="text-sm font-medium text-gray-700">{method}</p>
     <p className="text-lg font-bold text-gray-900">৳{amount.toLocaleString()}</p>

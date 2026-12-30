@@ -4,9 +4,9 @@
 // একসঙ্গে একাধিক মাস, atomic batch save (record_contribution_batch RPC)।
 // Entry যে দিচ্ছে সে created_by হিসেবে থাকে, collector নয়।
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, Banknote, Building2, CalendarCheck2, CheckCircle2,
+  AlertTriangle, Banknote, Building2, CalendarCheck2,
   HandCoins, Landmark, Loader2, Save, Search, Smartphone,
   UserCheck, Users, Wallet, X,
 } from 'lucide-react';
@@ -18,12 +18,12 @@ import {
   getActiveCycle,
   getMemberCycleWealth,
   getRecentContributions,
+  monthsBetween,
   type CycleWealth,
   type FeeCycle,
 } from '../services/feeCycleService';
 import {
   CONTRIBUTION_V2_SQL_BANNER_BN,
-  DESTINATION_LABELS,
   PAYMENT_METHOD_LABELS,
   bankBelongsToCollector,
   loadContributionEntryOptions,
@@ -40,7 +40,7 @@ const BN_MONTHS = [
   'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
   'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
 ];
-const SUBMIT_ROLES = ['super_admin', 'admin', 'manager', 'cashier', 'accountant'];
+const SUBMIT_ROLES = ['super_admin', 'admin', 'cashier', 'collector']; // Nazrul 2026-12-29
 
 const fmtBDT = (n: number) => `৳${Math.round(n || 0).toLocaleString('en-US')}`;
 const monthLabelBn = (ym: string): string => {
@@ -69,37 +69,45 @@ const fallbackMonths = (upTo: string): string[] => {
 };
 
 interface RecentRow { key: string; memberLabel: string; monthLabel: string; amount: number; dateLabel: string }
+// এক entry (batch) এক লাইনে: "অক্টোবর 2026 – ডিসেম্বর 2026 · 3 মাস · ৳4,500"
 const normalizeRecent = (rows: unknown): RecentRow[] => {
   if (!Array.isArray(rows)) return [];
-  return rows.map((raw, i) => {
+  const groups = new Map<string, Record<string, any>[]>();
+  const order: string[] = [];
+  rows.forEach((raw, i) => {
     const r = (raw ?? {}) as Record<string, any>;
-    const feeMonth = r.feeMonth ?? r.fee_month ?? '';
+    const key = String(r.batchId ?? r.batch_id ?? r.id ?? i);
+    if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+    groups.get(key)!.push(r);
+  });
+  return order.slice(0, 8).map((key) => {
+    const list = groups.get(key)!;
+    const sorted = [...list].sort((a, b) =>
+      String(a.feeMonth ?? a.fee_month ?? '').localeCompare(String(b.feeMonth ?? b.fee_month ?? '')));
+    const r = sorted[0];
+    const months = sorted
+      .map((x) => String(x.feeMonth ?? x.fee_month ?? '').slice(0, 7))
+      .filter((m) => /^\d{4}-\d{2}$/.test(m));
     const d = r.date ? new Date(r.date) : null;
     return {
-      key: String(r.id ?? i),
+      key,
       memberLabel: r.memberName ?? (r.memberNumber ? `সদস্য ${r.memberNumber}` : 'সদস্য'),
-      monthLabel: /^\d{4}-\d{2}/.test(String(feeMonth)) ? monthLabelBn(String(feeMonth).slice(0, 7)) : '—',
-      amount: Number(r.amount ?? 0),
+      monthLabel: months.length > 1
+        ? `${monthLabelBn(months[0])} – ${monthLabelBn(months[months.length - 1])} · ${months.length} মাস`
+        : months.length === 1 ? monthLabelBn(months[0]) : '—',
+      amount: sorted.reduce((sum, x) => sum + Number(x.amount ?? 0), 0),
       dateLabel: d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('bn-BD') : '—',
     };
   });
 };
 
-interface SuccessInfo {
-  memberName: string;
-  months: string[];
-  total: number;
-  collectorName: string;
-  destinationLabel: string;
-  receiptNumber: string;
-}
-
 const inputCls =
-  'w-full rounded-xl border border-gray-300 bg-white px-3 py-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 disabled:bg-gray-100';
+  'w-full rounded-xl border border-gray-300 bg-white px-3 py-3 text-base focus:border-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-800/20 disabled:bg-gray-100';
 const labelCls = 'mb-1 block text-sm font-medium text-gray-700';
 
 const ContributionEntry: React.FC = () => {
   const { user, userData, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
   const role = userData?.role ?? user?.role ?? '';
   const canSubmit = SUBMIT_ROLES.includes(role);
 
@@ -114,8 +122,7 @@ const ContributionEntry: React.FC = () => {
   const [wealth, setWealth] = useState<CycleWealth | null>(null);
   const [wealthLoading, setWealthLoading] = useState(false);
 
-  const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
-  const [amountPerMonth, setAmountPerMonth] = useState('1500');
+  const [monthCount, setMonthCount] = useState(1);
   const [collectorUuid, setCollectorUuid] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [bankDestination, setBankDestination] = useState<'somity_bank' | 'collector_bank'>('somity_bank');
@@ -124,7 +131,6 @@ const ContributionEntry: React.FC = () => {
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState<SuccessInfo | null>(null);
   const [recent, setRecent] = useState<RecentRow[]>([]);
   const batchIdRef = useRef<string>(crypto.randomUUID());
 
@@ -164,8 +170,7 @@ const ContributionEntry: React.FC = () => {
     try {
       const w = await getMemberCycleWealth(member.id);
       setWealth(w);
-      setAmountPerMonth(String(w.monthlyFee || 1500));
-      setSelectedMonths(w.dueMonths?.length ? [w.dueMonths[0]] : []);
+      setMonthCount(1);
     } catch (err) {
       console.error('getMemberCycleWealth failed:', err);
       setWealth(null);
@@ -174,12 +179,13 @@ const ContributionEntry: React.FC = () => {
   }, []);
 
   const members = options?.members ?? [];
+  // Search না করলে তালিকা দেখানো হয় না — শুধু field-টাই থাকে (2026-12-30)।
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (q
-      ? members.filter((m) => m.name.toLowerCase().includes(q) || m.memberNumber.toLowerCase().includes(q))
-      : members
-    ).slice(0, 20);
+    if (!q) return [];
+    return members
+      .filter((m) => m.name.toLowerCase().includes(q) || m.memberNumber.toLowerCase().includes(q))
+      .slice(0, 20);
   }, [members, search]);
 
   const monthOptions = useMemo<string[]>(() => {
@@ -198,6 +204,36 @@ const ContributionEntry: React.FC = () => {
     () => monthOptions.filter((m) => !paidSet.has(m)),
     [monthOptions, paidSet],
   );
+
+  // From Month = পরের অপরিশোধিত মাস (auto) — বকেয়া থাকলে সেখান থেকে,
+  // বকেয়া না থাকলে অগ্রিম মাস থেকে। To Month চলতি মাস পেরিয়ে cycle-এর
+  // ভেতরে ভবিষ্যৎ মাস পর্যন্ত যেতে পারে (বকেয়া + অগ্রিম একসঙ্গে, 2026-12-30)।
+  // মাঝখানে paid মাস এলে সেখানেই থামবে।
+  const allCycleMonths = useMemo<string[]>(() => {
+    if (cycle) {
+      const list = monthsBetween(cycle.startDate, cycle.endDate);
+      if (list.length) return list;
+    }
+    return monthOptions;
+  }, [cycle, monthOptions]);
+  const eligibleMonths = useMemo<string[]>(() => {
+    if (!wealth) return [];
+    const out: string[] = [];
+    for (const m of allCycleMonths) {
+      if (out.length === 0 && paidSet.has(m)) continue;
+      if (paidSet.has(m)) break;
+      out.push(m);
+    }
+    return out;
+  }, [wealth, allCycleMonths, paidSet]);
+  const fromMonth = eligibleMonths[0] ?? null;
+  const safeCount = Math.min(Math.max(monthCount, 1), Math.max(eligibleMonths.length, 1));
+  const selectedMonths = eligibleMonths.slice(0, safeCount);
+  const toMonth = selectedMonths[selectedMonths.length - 1] ?? null;
+  const thisMonth = currentYearMonth();
+  const dueEligibleCount = eligibleMonths.filter((m) => m <= thisMonth).length;
+  const selectedDueCount = selectedMonths.filter((m) => m <= thisMonth).length;
+  const selectedAdvanceCount = selectedMonths.length - selectedDueCount;
 
   const collector: EntryCollector | null = useMemo(
     () => options?.collectors.find((c) => c.memberUuid === collectorUuid) ?? null,
@@ -224,21 +260,14 @@ const ContributionEntry: React.FC = () => {
     );
   }, [paymentMethod, bankChoices]);
 
-  const perMonth = Number(amountPerMonth) || 0;
+  // মাসিক চাঁদা system থেকে fixed (fee_cycles.monthly_fee) — edit করা যায় না।
+  const perMonth = wealth?.monthlyFee || cycle?.monthlyFee || 1500;
   const total = perMonth * selectedMonths.length;
   const needsReference = paymentMethod !== 'cash';
-
-  const toggleMonth = (m: string) => {
-    if (paidSet.has(m)) return;
-    setSelectedMonths((prev) =>
-      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m].sort(),
-    );
-  };
 
   const handleSelectMember = (member: EntryMember) => {
     setSelected(member);
     setSearch('');
-    setSuccess(null);
     batchIdRef.current = crypto.randomUUID();
     void loadWealth(member);
   };
@@ -247,9 +276,9 @@ const ContributionEntry: React.FC = () => {
     if (cycleMissing) return CYCLE_SQL_BANNER_BN;
     if (migrationMissing) return CONTRIBUTION_V2_SQL_BANNER_BN;
     if (!selected) return 'আগে একজন সদস্য নির্বাচন করুন।';
-    if (selectedMonths.length === 0) return 'কমপক্ষে একটা মাস নির্বাচন করুন।';
+    if (selectedMonths.length === 0) return 'জমা দেওয়ার মতো মাস নেই — এই cycle-এর সব মাস জমা আছে।';
     if (selectedMonths.some((m) => paidSet.has(m))) return 'নির্বাচিত মাসের কোনোটি আগেই জমা আছে।';
-    if (!perMonth || perMonth <= 0) return 'প্রতি মাসের সঠিক টাকার পরিমাণ দিন।';
+    if (!perMonth || perMonth <= 0) return 'মাসিক চাঁদার পরিমাণ system-এ সেট করা নেই।';
     if (!collector) return 'কালেক্টর নির্বাচন করুন (Settings-এর তালিকা থেকে)।';
     if (paymentMethod === 'bank') {
       if (bankDestination === 'collector_bank' && !options?.allowCollectorPersonalAccount) {
@@ -274,7 +303,6 @@ const ContributionEntry: React.FC = () => {
 
     const receiptNumber =
       `${options.receiptPrefix}${paymentDate.replace(/-/g, '')}-${batchIdRef.current.slice(0, 6).toUpperCase()}`;
-    const bank = bankChoices.find((b) => b.id === bankAccountId);
     setSubmitting(true);
     try {
       const rows = await recordContributionBatch({
@@ -291,21 +319,14 @@ const ContributionEntry: React.FC = () => {
         batchId: batchIdRef.current,
         receiptNumber,
       });
-      setSuccess({
-        memberName: selected.name,
-        months: rows.map((r) => r.feeMonth),
-        total: rows.reduce((s, r) => s + r.amount, 0),
-        collectorName: collector.name,
-        destinationLabel:
-          DESTINATION_LABELS[destinationType] +
-          (bank ? ` — ${bank.bankName} (${bank.accountNumber})` : ''),
-        receiptNumber,
-      });
       toast.success(`✅ ${selected.name} — ${rows.length} মাসের ${fmtBDT(total)} জমা হয়েছে।`);
+      // পরের entry-র জন্য পরিষ্কার অবস্থা, তারপর সরাসরি রসিদ খুলবে
+      // (Nazrul 2026-12-30, option 1)। Receipt page batch-এর সব মাস
+      // Supabase থেকে পড়ে দেখায়।
       batchIdRef.current = crypto.randomUUID();
       setReference('');
       setNotes('');
-      await Promise.all([loadWealth(selected), loadRecent()]);
+      navigate(`/contributions/receipt/${encodeURIComponent(receiptNumber)}`);
     } catch (err: any) {
       console.error('recordContributionBatch failed:', err);
       toast.error(err?.message || 'জমা ব্যর্থ হয়েছে, আবার চেষ্টা করুন।');
@@ -316,7 +337,7 @@ const ContributionEntry: React.FC = () => {
   if (authLoading || loading) {
     return (
       <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-10 w-10 animate-spin text-emerald-600" />
+        <Loader2 className="h-10 w-10 animate-spin text-emerald-800" />
       </div>
     );
   }
@@ -325,7 +346,7 @@ const ContributionEntry: React.FC = () => {
       <div className="mx-auto max-w-md p-4 pt-10 text-center sm:p-8">
         <h1 className="mb-2 text-xl font-bold text-gray-900">চাঁদা জমা</h1>
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
-          চাঁদা জমা দেওয়ার অনুমতি আপনার নেই। শুধু super admin, admin, manager, cashier ও accountant চাঁদা জমা দিতে পারেন।
+          চাঁদা জমা দেওয়ার অনুমতি আপনার নেই। শুধু super admin, admin, cashier ও collector চাঁদা জমা দিতে পারেন।
         </p>
       </div>
     );
@@ -334,14 +355,13 @@ const ContributionEntry: React.FC = () => {
   const submitDisabled = submitting || blocked || wealthLoading;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 p-4 pb-32 sm:p-6 sm:pb-10">
-      <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-600 p-5 text-white shadow-sm">
+    <div className="min-h-full bg-[#edf2ef] p-4 pb-32 md:p-6 md:pb-10"><div className="mx-auto w-full max-w-3xl space-y-4">
+      <div className="overflow-hidden rounded-3xl border-t-4 border-t-emerald-800 bg-gradient-to-br from-emerald-900 via-emerald-800 to-emerald-700 p-5 text-white shadow-sm">
         <h1 className="flex items-center gap-2 text-2xl font-bold">
           <HandCoins className="h-7 w-7" /> চাঁদা জমা
         </h1>
         <p className="mt-1 text-sm text-emerald-50">
           চলমান cycle{cycle ? ` ${cycle.cycleNumber}` : ''} · মাসিক ফি {fmtBDT(cycle?.monthlyFee || wealth?.monthlyFee || 1500)}
-          {' '}· একসঙ্গে একাধিক মাস জমা দেওয়া যাবে
         </p>
       </div>
 
@@ -366,30 +386,11 @@ const ContributionEntry: React.FC = () => {
         </div>
       )}
 
-      {success && (
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
-          <h2 className="flex items-center gap-2 font-semibold text-emerald-900">
-            <CheckCircle2 className="h-5 w-5" /> জমা সম্পন্ন
-          </h2>
-          <dl className="mt-2 grid grid-cols-1 gap-1 text-sm text-emerald-900 sm:grid-cols-2">
-            <div>সদস্য: <strong>{success.memberName}</strong></div>
-            <div>মোট: <strong>{fmtBDT(success.total)}</strong></div>
-            <div>মাস: {success.months.map(monthLabelBn).join(', ')}</div>
-            <div>রসিদ নং: <span className="font-mono">{success.receiptNumber}</span></div>
-            <div>কালেক্টর: {success.collectorName}</div>
-            <div>জমা: {success.destinationLabel}</div>
-          </dl>
-          <Link to="/contributions/history" className="mt-3 inline-block rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">
-            ইতিহাসে দেখুন
-          </Link>
-        </section>
-      )}
-
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* ১. সদস্য */}
-        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+        <section className="rounded-2xl border border-gray-200 border-t-4 border-t-emerald-800 bg-white p-4 shadow-sm md:p-5">
           <h2 className="mb-3 flex items-center gap-2 font-semibold text-gray-900">
-            <UserCheck className="h-5 w-5 text-emerald-600" /> ১. সদস্য নির্বাচন করুন
+            <UserCheck className="h-5 w-5 text-emerald-800" /> ১. সদস্য নির্বাচন করুন
           </h2>
           {selected ? (
             <div className="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 px-4 py-3">
@@ -397,8 +398,8 @@ const ContributionEntry: React.FC = () => {
                 <p className="truncate font-semibold text-gray-900">{selected.name}</p>
                 <p className="text-xs text-gray-500">সদস্য নং: {selected.memberNumber}</p>
               </div>
-              <button type="button" onClick={() => { setSelected(null); setWealth(null); setSelectedMonths([]); }}
-                className="flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700">
+              <button type="button" onClick={() => { setSelected(null); setWealth(null); setMonthCount(1); }}
+                className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700">
                 <X className="h-4 w-4" /> বদলান
               </button>
             </div>
@@ -408,8 +409,9 @@ const ContributionEntry: React.FC = () => {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
                 <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
                   placeholder="নাম বা সদস্য নম্বর দিয়ে খুঁজুন…"
-                  className="w-full rounded-xl border border-gray-300 py-3 pl-10 pr-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200" />
+                  className="w-full rounded-xl border border-gray-300 py-3 pl-10 pr-3 text-base focus:border-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-800/20" />
               </div>
+              {search.trim() !== '' && (
               <div className="mt-2 max-h-72 divide-y divide-gray-100 overflow-y-auto rounded-xl border border-gray-100">
                 {filteredMembers.length === 0 ? (
                   <p className="p-4 text-sm text-gray-500">কোনো সক্রিয় সদস্য পাওয়া যায়নি।</p>
@@ -421,6 +423,7 @@ const ContributionEntry: React.FC = () => {
                   </button>
                 ))}
               </div>
+              )}
             </>
           )}
 
@@ -432,26 +435,30 @@ const ContributionEntry: React.FC = () => {
                 </p>
               ) : wealth ? (
                 <div className="space-y-3">
-                  <div className={`rounded-xl p-4 ${wealth.dueMonths.length ? 'border border-red-200 bg-red-50' : 'border border-emerald-200 bg-emerald-50'}`}>
+                  <div className={`rounded-xl p-4 ${wealth.dueMonths.length ? 'border border-red-200 border-t-4 border-t-red-600 bg-red-50' : 'border border-emerald-200 border-t-4 border-t-emerald-800 bg-emerald-50'}`}>
                     {wealth.dueMonths.length ? (
                       <>
                         <p className="font-semibold text-red-700">বকেয়া: {wealth.dueMonths.length} মাস — {fmtBDT(wealth.dueAmount)}</p>
                         <p className="mt-1 text-sm text-red-600">{wealth.dueMonths.map(monthLabelBn).join(', ')}</p>
                       </>
                     ) : (
-                      <p className="font-semibold text-emerald-700">🎉 কোনো বকেয়া নেই — সব মাস জমা আছে।</p>
+                      <p className="font-semibold text-emerald-800">
+                        কোনো বকেয়া নেই — সব মাস জমা আছে।
+                        {wealth.paidMonths.filter((m) => m > currentYearMonth()).length > 0 &&
+                          ` অগ্রিম জমা আছে ${wealth.paidMonths.filter((m) => m > currentYearMonth()).length} মাস (${wealth.paidMonths.filter((m) => m > currentYearMonth()).map(monthLabelBn).join(', ')})।`}
+                      </p>
                     )}
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-xl bg-gray-50 p-3">
+                    <div className="rounded-xl border-t-4 border-t-gray-300 bg-gray-50 p-3">
                       <p className="text-[11px] text-gray-500">আগের জমা (opening)</p>
                       <p className="mt-0.5 font-semibold text-gray-900">{fmtBDT(wealth.openingBalance)}</p>
                     </div>
-                    <div className="rounded-xl bg-gray-50 p-3">
+                    <div className="rounded-xl border-t-4 border-t-emerald-600 bg-gray-50 p-3">
                       <p className="text-[11px] text-gray-500">এই cycle-এর সঞ্চয়</p>
                       <p className="mt-0.5 font-semibold text-gray-900">{fmtBDT(wealth.cycleSavings)}</p>
                     </div>
-                    <div className="rounded-xl bg-emerald-50 p-3">
+                    <div className="rounded-xl border-t-4 border-t-emerald-800 bg-emerald-50 p-3">
                       <p className="text-[11px] text-emerald-700">মোট সম্পদ</p>
                       <p className="mt-0.5 font-bold text-emerald-800">{fmtBDT(wealth.totalWealth)}</p>
                     </div>
@@ -469,54 +476,105 @@ const ContributionEntry: React.FC = () => {
           )}
         </section>
 
-        {/* ২. মাস */}
-        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold text-gray-900">
-              <CalendarCheck2 className="h-5 w-5 text-emerald-600" /> ২. মাস নির্বাচন করুন (একাধিক চলবে)
-            </h2>
-            {selected && dueMonths.length > 0 && (
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setSelectedMonths(dueMonths)}
-                  className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
-                  সব বকেয়া ({dueMonths.length})
-                </button>
-                <button type="button" onClick={() => setSelectedMonths([])}
-                  className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-700">
-                  মুছুন
-                </button>
-              </div>
-            )}
-          </div>
+        {/* ২. মাস — From (auto পরের বকেয়া) → To / কয় মাস */}
+        <section className={`rounded-2xl border border-gray-200 border-t-4 bg-white p-4 shadow-sm md:p-5 ${selectedAdvanceCount > 0 && selectedDueCount === 0 ? 'border-t-sky-600' : wealth?.dueMonths.length ? 'border-t-red-600' : 'border-t-emerald-800'}`}>
+          <h2 className="mb-3 flex items-center gap-2 font-semibold text-gray-900">
+            <CalendarCheck2 className="h-5 w-5 text-emerald-800" /> ২. কয় মাসের ফি জমা দিচ্ছেন?
+          </h2>
           {!selected ? (
-            <p className="text-sm text-gray-400">আগে সদস্য নির্বাচন করুন, তারপর তার বকেয়া মাসগুলো এখানে দেখা যাবে।</p>
+            <p className="text-sm text-gray-400">আগে সদস্য নির্বাচন করুন।</p>
+          ) : wealthLoading ? (
+            <p className="flex items-center gap-2 text-sm text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" /> বকেয়া তথ্য লোড হচ্ছে…
+            </p>
+          ) : eligibleMonths.length === 0 ? (
+            <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-semibold text-emerald-800">
+              এই cycle-এর সব মাসের ফি জমা আছে — আর জমা দেওয়ার কিছু নেই।
+            </p>
           ) : (
             <>
-              <div className="flex flex-wrap gap-2">
-                {monthOptions.map((m) => {
-                  const paid = paidSet.has(m);
-                  const active = selectedMonths.includes(m);
-                  return (
-                    <button key={m} type="button" disabled={paid || blocked} onClick={() => toggleMonth(m)}
-                      aria-pressed={active}
-                      className={`rounded-full border px-3.5 py-2 text-sm font-medium transition ${
-                        paid
-                          ? 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400 line-through'
-                          : active
-                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
-                            : 'border-red-200 bg-red-50 text-red-700 hover:border-emerald-400'
-                      }`}>
-                      {monthShortBn(m)}{paid ? ' ✓' : ''}
-                    </button>
-                  );
-                })}
+              {dueEligibleCount === 0 && (
+                <p className="mb-3 rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm font-medium text-sky-800">
+                  কোনো বকেয়া নেই — এখান থেকে জমা দিলে তা অগ্রিম (advance) হিসেবে যাবে।
+                </p>
+              )}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <span className={labelCls}>From Month ({dueEligibleCount > 0 ? 'পরের বকেয়া মাস' : 'অগ্রিম শুরু'})</span>
+                  <div className="flex min-h-[52px] items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 font-semibold text-emerald-900">
+                    {fromMonth ? monthLabelBn(fromMonth) : '—'}
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="to-month" className={labelCls}>To Month (শেষ মাস)</label>
+                  <select id="to-month" value={toMonth ?? ''} disabled={blocked}
+                    onChange={(e) => setMonthCount(eligibleMonths.indexOf(e.target.value) + 1)}
+                    className={`${inputCls} min-h-[52px]`}>
+                    {eligibleMonths.map((m) => (
+                      <option key={m} value={m}>{monthLabelBn(m)}{m > thisMonth ? ' (অগ্রিম)' : ''}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="month-count" className={labelCls}>কয় মাসের ফি</label>
+                  <div className="flex items-stretch gap-2">
+                    <button type="button" aria-label="এক মাস কমান" disabled={blocked || safeCount <= 1}
+                      onClick={() => setMonthCount(safeCount - 1)}
+                      className="min-h-[52px] min-w-[48px] rounded-xl border border-gray-300 bg-white text-xl font-bold text-gray-700 disabled:opacity-40">−</button>
+                    <input id="month-count" type="number" inputMode="numeric"
+                      min={1} max={eligibleMonths.length} value={safeCount} disabled={blocked}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) setMonthCount(Math.min(Math.max(Math.trunc(v), 1), eligibleMonths.length));
+                      }}
+                      className={`${inputCls} min-h-[52px] text-center font-bold`} />
+                    <button type="button" aria-label="এক মাস বাড়ান" disabled={blocked || safeCount >= eligibleMonths.length}
+                      onClick={() => setMonthCount(safeCount + 1)}
+                      className="min-h-[52px] min-w-[48px] rounded-xl border border-gray-300 bg-white text-xl font-bold text-gray-700 disabled:opacity-40">+</button>
+                  </div>
+                </div>
               </div>
-              <p className="mt-2 text-xs text-gray-400">লাল = বকেয়া · সবুজ = নির্বাচিত · কাটা দাগ = আগেই জমা হয়েছে</p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                {selectedMonths.map((m) => (
+                  <span key={m}
+                    className={`rounded-full border px-3.5 py-2 text-sm font-medium ${
+                      m > thisMonth
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-emerald-800 bg-emerald-800 text-white'
+                    }`}>
+                    {monthShortBn(m)}{m > thisMonth ? ' · অগ্রিম' : ''}
+                  </span>
+                ))}
+                <span className="text-sm font-semibold text-gray-700">
+                  = {selectedMonths.length} মাস × {fmtBDT(perMonth)} = <span className="text-emerald-800">{fmtBDT(total)}</span>
+                </span>
+              </div>
+              {(selectedDueCount > 0 || selectedAdvanceCount > 0) && (
+                <p className="mt-2 text-sm text-gray-600">
+                  {selectedDueCount > 0 && <>বকেয়া {selectedDueCount} মাস = <strong>{fmtBDT(selectedDueCount * perMonth)}</strong></>}
+                  {selectedDueCount > 0 && selectedAdvanceCount > 0 && ' · '}
+                  {selectedAdvanceCount > 0 && <>অগ্রিম {selectedAdvanceCount} মাস = <strong className="text-sky-700">{fmtBDT(selectedAdvanceCount * perMonth)}</strong></>}
+                </p>
+              )}
+              {dueEligibleCount < dueMonths.length && (
+                <p className="mt-2 text-xs text-gray-500">
+                  মাঝখানে জমা মাস থাকায় একবারে টানা {dueEligibleCount} মাস পর্যন্ত বকেয়া নেওয়া যাবে, বাকিটা পরের entry-তে।
+                </p>
+              )}
+              {dueEligibleCount > 1 && safeCount !== dueEligibleCount && (
+                <button type="button" disabled={blocked} onClick={() => setMonthCount(dueEligibleCount)}
+                  className="mt-3 min-h-[44px] rounded-lg bg-red-50 px-4 py-2 text-sm font-semibold text-red-700">
+                  সব বকেয়া একসঙ্গে ({dueEligibleCount} মাস)
+                </button>
+              )}
+
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="amount" className={labelCls}>প্রতি মাসের টাকা (৳)</label>
-                  <input id="amount" type="number" inputMode="numeric" min={1} value={amountPerMonth}
-                    onChange={(e) => setAmountPerMonth(e.target.value)} disabled={blocked} className={inputCls} />
+                  <span className={labelCls}>মাসিক চাঁদা (fixed)</span>
+                  <div className="flex min-h-[52px] items-center rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 font-semibold text-gray-900">
+                    {fmtBDT(perMonth)} <span className="ml-2 text-xs font-normal text-gray-500">Settings থেকে</span>
+                  </div>
                 </div>
                 <div>
                   <label htmlFor="payment-date" className={labelCls}>জমার তারিখ</label>
@@ -529,9 +587,9 @@ const ContributionEntry: React.FC = () => {
         </section>
 
         {/* ৩. কালেক্টর + পেমেন্ট */}
-        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+        <section className="rounded-2xl border border-gray-200 border-t-4 border-t-emerald-800 bg-white p-4 shadow-sm md:p-5">
           <h2 className="mb-3 flex items-center gap-2 font-semibold text-gray-900">
-            <Users className="h-5 w-5 text-emerald-600" /> ৩. কালেক্টর ও পেমেন্ট
+            <Users className="h-5 w-5 text-emerald-800" /> ৩. কালেক্টর ও পেমেন্ট
           </h2>
 
           <label htmlFor="collector" className={labelCls}>কালেক্টর (যিনি টাকা সংগ্রহ করেছেন)</label>
@@ -551,9 +609,6 @@ const ContributionEntry: React.FC = () => {
               থেকে কালেক্টর যোগ করে <strong>Save Changes</strong> চাপুন, তারপর এই পেজ আবার খুলুন।
             </p>
           )}
-          <p className="mt-1 text-xs text-gray-400">
-            Entry আপনি দিলেও কালেক্টর আলাদা করে বসবে; আপনার নাম entered-by হিসেবে থাকবে।
-          </p>
 
           <div className="mt-4">
             <span className={labelCls}>Payment method</span>
@@ -564,8 +619,8 @@ const ContributionEntry: React.FC = () => {
                 return (
                   <button key={method} type="button" disabled={blocked}
                     onClick={() => setPaymentMethod(method)} aria-pressed={active}
-                    className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold transition ${
-                      active ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                    className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold transition ${
+                      active ? 'border-emerald-800 bg-emerald-800 text-white shadow-sm'
                              : 'border-gray-300 bg-white text-gray-700 hover:border-emerald-400'
                     }`}>
                     <Icon className="h-4 w-4" /> {PAYMENT_METHOD_LABELS[method]}
@@ -577,7 +632,7 @@ const ContributionEntry: React.FC = () => {
 
           {paymentMethod === 'cash' && (
             <p className="mt-3 flex items-center gap-2 rounded-xl bg-gray-50 p-3 text-sm text-gray-700">
-              <Wallet className="h-4 w-4 text-emerald-600" />
+              <Wallet className="h-4 w-4 text-emerald-800" />
               নগদ টাকা {collector ? <strong>{collector.name}</strong> : 'কালেক্টরের'} কাছে থাকবে, পরে ব্যাংকে জমা হবে।
             </p>
           )}
@@ -588,15 +643,15 @@ const ContributionEntry: React.FC = () => {
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button type="button" disabled={blocked} onClick={() => setBankDestination('somity_bank')}
                   aria-pressed={bankDestination === 'somity_bank'}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-left text-sm font-semibold ${
-                    bankDestination === 'somity_bank' ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-gray-300 text-gray-700'
+                  className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-3 py-3 text-left text-sm font-semibold ${
+                    bankDestination === 'somity_bank' ? 'border-emerald-800 bg-emerald-50 text-emerald-900' : 'border-gray-300 text-gray-700'
                   }`}>
                   <Building2 className="h-5 w-5 shrink-0" /> সমিতির অফিসিয়াল ব্যাংক
                 </button>
                 <button type="button" disabled={blocked} onClick={() => setBankDestination('collector_bank')}
                   aria-pressed={bankDestination === 'collector_bank'}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-left text-sm font-semibold ${
-                    bankDestination === 'collector_bank' ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-gray-300 text-gray-700'
+                  className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-3 py-3 text-left text-sm font-semibold ${
+                    bankDestination === 'collector_bank' ? 'border-emerald-800 bg-emerald-50 text-emerald-900' : 'border-gray-300 text-gray-700'
                   }`}>
                   <Landmark className="h-5 w-5 shrink-0" /> কালেক্টরের ব্যাংক অ্যাকাউন্ট
                 </button>
@@ -647,7 +702,7 @@ const ContributionEntry: React.FC = () => {
           <div className="mt-4">
             <label htmlFor="notes" className={labelCls}>নোট (ঐচ্ছিক)</label>
             <textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
-              placeholder="অতিরিক্ত তথ্য থাকলে লিখুন…" disabled={blocked} className={inputCls} />
+              disabled={blocked} className={inputCls} />
           </div>
         </section>
 
@@ -665,10 +720,10 @@ const ContributionEntry: React.FC = () => {
             </div>
             <div className="shrink-0 text-right">
               <p className="text-[11px] text-gray-500">মোট</p>
-              <p className="text-lg font-bold text-emerald-700">{fmtBDT(total)}</p>
+              <p className="text-lg font-bold text-emerald-800">{fmtBDT(total)}</p>
             </div>
             <button type="submit" disabled={submitDisabled}
-              className="flex shrink-0 items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
+              className="flex shrink-0 items-center gap-2 rounded-xl bg-emerald-800 px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">
               {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />}
               {submitting ? 'জমা হচ্ছে…' : blocked ? 'আগে SQL run করুন' : 'জমা দিন'}
             </button>
@@ -676,10 +731,10 @@ const ContributionEntry: React.FC = () => {
         </div>
       </form>
 
-      <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+      <section className="rounded-2xl border border-gray-200 border-t-4 border-t-emerald-800 bg-white p-4 shadow-sm md:p-5">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-gray-900">সাম্প্রতিক জমা</h2>
-          <Link to="/contributions/history" className="text-sm font-semibold text-emerald-700">সব ইতিহাস →</Link>
+          <Link to="/contributions/history" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-emerald-800">সব ইতিহাস →</Link>
         </div>
         {recent.length === 0 ? (
           <p className="text-sm text-gray-500">এখনো কোনো জমা রেকর্ড হয়নি।</p>
@@ -691,12 +746,13 @@ const ContributionEntry: React.FC = () => {
                   <p className="truncate font-medium text-gray-900">{r.memberLabel}</p>
                   <p className="text-xs text-gray-500">{r.monthLabel} · {r.dateLabel}</p>
                 </div>
-                <span className="shrink-0 font-semibold text-emerald-700">{fmtBDT(r.amount)}</span>
+                <span className="shrink-0 font-semibold text-emerald-800">{fmtBDT(r.amount)}</span>
               </li>
             ))}
           </ul>
         )}
       </section>
+      </div>
     </div>
   );
 };
