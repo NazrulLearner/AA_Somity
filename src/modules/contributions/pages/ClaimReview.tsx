@@ -199,7 +199,7 @@ const ClaimReview: React.FC = () => {
     if (c.method === 'bank') {
       const dest: DestinationType = (options?.somityBanks.length ?? 0) > 0 ? 'somity_bank' : 'collector_bank';
       setDestination(dest);
-      setBankAccountId(dest === 'somity_bank' ? options?.somityBanks[0]?.id ?? '' : '');
+      setBankAccountId(dest === 'somity_bank' ? (options?.somityBanks.find((b) => b.isDefault)?.id ?? options?.somityBanks[0]?.id ?? '') : '');
     } else {
       setDestination(c.method === 'cash' ? 'collector_cash' : 'mobile_wallet');
       setBankAccountId('');
@@ -220,7 +220,7 @@ const ClaimReview: React.FC = () => {
   const pickDestination = (dest: DestinationType) => {
     setDestination(dest);
     if (!options) return;
-    if (dest === 'somity_bank') setBankAccountId(options.somityBanks[0]?.id ?? '');
+    if (dest === 'somity_bank') setBankAccountId(options.somityBanks.find((b) => b.isDefault)?.id ?? options.somityBanks[0]?.id ?? '');
     else if (dest === 'collector_bank' && selectedCollector) {
       const first = options.collectorBanks.find((b) => bankBelongsToCollector(b, selectedCollector));
       setBankAccountId(first?.id ?? '');
@@ -239,7 +239,11 @@ const ClaimReview: React.FC = () => {
       if (destination === 'collector_bank' && !options.allowCollectorPersonalAccount) {
         return 'Settings-এ কালেক্টরের ব্যক্তিগত অ্যাকাউন্টে জমা বন্ধ আছে। সমিতির ব্যাংক বাছাই করুন।';
       }
-      if (!bankAccountId) return 'ব্যাংক অ্যাকাউন্ট বাছাই করুন।';
+      if (!bankAccountId) {
+        return destination === 'somity_bank'
+          ? 'সমিতির অফিসিয়াল ব্যাংক অ্যাকাউন্ট Settings-এ যোগ করা নেই। আগে Settings > Bank Accounts থেকে যোগ করুন।'
+          : 'এই কালেক্টরের ব্যাংক অ্যাকাউন্ট Settings-এ যোগ করা নেই।';
+      }
     }
     return null;
   };

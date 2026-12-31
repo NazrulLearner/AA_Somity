@@ -49,6 +49,7 @@ Nazrul-এর standing rule (2026-12-30)। রঙের জন্য `THEME.md`
   Receipt, Member Dues (`fmtBDT` central service দিয়ে — export/notice-সহ),
   Fee Claims, Collection Status, Renewal, Reports (সবগুলোই Excel export-সহ)।
 - ✅ Contribution Overview (amount/date Settings থেকে)।
+- ✅ Treasury Bank Accounts (amount/date Settings থেকে)।
 - ⏳ বাকি page (dashboards, treasury, financing…)
   একটা একটা করে migrate হবে; financing/treasury-র অনেক page ইতিমধ্যে
   `useSomitySettings().formatAmount` ব্যবহার করে, এখন সেগুলোও ঠিক default পাবে।

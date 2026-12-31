@@ -13,6 +13,7 @@ export interface BankAccount {
   branchName?: string;
   accountType: string;
   isActive: boolean;
+  isDefault?: boolean;
   balance: number;
   openingBalance?: number;
   routingNumber?: string;
@@ -40,7 +41,9 @@ const fromSupabase = (row: any): BankAccount => ({
   branchName: row.branch_name || '',
   accountType: row.account_type || row.type || 'savings',
   isActive: row.is_active === true,
-  balance: row.balance ?? row.current_balance ?? row.opening_balance ?? 0,
+  isDefault: row.is_default === true,
+  // Balance-এর একমাত্র source current_balance (transaction দিয়ে বদলায়)
+  balance: Number(row.current_balance ?? 0),
   openingBalance: row.opening_balance || 0,
   routingNumber: row.routing_number || '',
   swiftCode: row.swift_code || '',
@@ -181,8 +184,10 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
         type: data.ownerType,
         account_type: data.accountType,
         is_active: true,
-        current_balance: data.balance || data.openingBalance || 0,
-        opening_balance: data.openingBalance || 0,
+        // Opening balance-ই শুরুর current balance; দুটো column-এই একই অঙ্ক
+        current_balance: data.openingBalance ?? data.balance ?? 0,
+        opening_balance: data.openingBalance ?? data.balance ?? 0,
+        is_default: data.isDefault === true,
         routing_number: data.routingNumber || null,
         swift_code: data.swiftCode || null,
         notes: data.notes || null,
@@ -238,7 +243,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
       if (data.routingNumber !== undefined) updateData.routing_number = data.routingNumber;
       if (data.swiftCode !== undefined) updateData.swift_code = data.swiftCode;
       if (data.notes !== undefined) updateData.notes = data.notes;
-      if (data.balance !== undefined) updateData.current_balance = data.balance;
+      // Balance সরাসরি edit করা যাবে না — শুধু transaction/opening দিয়ে বদলাবে
       if (data.isActive !== undefined) updateData.is_active = data.isActive;
 
       const { error } = await supabase
@@ -352,6 +357,29 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
     }
   };
 
+  // ✅ প্রধান (default) account সেট — একই owner_type-এ একটাই default
+  const setDefaultAccount = async (accountId: string) => {
+    try {
+      const { error: clearError } = await supabase
+        .from('bank_accounts')
+        .update({ is_default: false, updated_at: new Date().toISOString() })
+        .eq('owner_type', ownerType)
+        .eq('is_default', true);
+      if (clearError) throw clearError;
+      const { error } = await supabase
+        .from('bank_accounts')
+        .update({ is_default: true, is_active: true, updated_at: new Date().toISOString(), updated_by: await getCurrentUserId() })
+        .eq('id', accountId);
+      if (error) throw error;
+      await loadAccounts();
+      toast.success('প্রধান অ্যাকাউন্ট সেট করা হয়েছে');
+    } catch (error) {
+      console.error('Error setting default account:', error);
+      toast.error('প্রধান অ্যাকাউন্ট সেট করা যায়নি');
+      throw error;
+    }
+  };
+
   const getAccountById = useCallback(async (accountId: string): Promise<BankAccount | null> => {
     try {
       const { data, error } = await supabase
@@ -380,6 +408,7 @@ export const useBankAccounts = (ownerType: 'somity' | 'collector', collectorId?:
     updateAccount,
     toggleAccountStatus,
     permanentDeleteAccount,
+    setDefaultAccount,
     getAccountById
   };
 };
