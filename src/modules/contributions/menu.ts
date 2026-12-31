@@ -49,7 +49,8 @@ export const contributionsMenu = [
         label: "Collection Status",
         path: "/contributions/collection-status",
         icon: "file-chart",
-        roles: ["admin", "super_admin"],
+        // Nazrul 2026-12-31: accountant/manager/president-ও দেখবে
+        roles: ["super_admin", "admin", "president", "manager", "accountant"],
       },
       {
         key: "contribution_renewal",

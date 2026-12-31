@@ -1,7 +1,8 @@
 // src/pages/auth/Login.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { useNavigate, Link } from 'react-router-dom';
+import AuthLoadingScreen from '../../../app/layouts/AuthLoadingScreen';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../../services/supabase/client';
 import { Eye, EyeOff, Loader2, UserCircle, Mail, ShieldCheck } from 'lucide-react';
 
@@ -82,8 +83,35 @@ const Login: React.FC = () => {
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [loginAttempts, setLoginAttempts] = useState(0);
-  const [isLocked, setIsLocked] = useState(false);
+  const [loginAttempted, setLoginAttempted] = useState(false);
+  // Client-side login throttling: 3 failures -> 5 minute cooldown,
+  // persisted in localStorage so a page refresh does not reset it.
+  // (Real enforcement is Supabase Auth rate limits — see
+  // supabase/AUTH-SECURITY-GUIDE.md. This only slows casual guessing.)
+  const [loginAttempts, setLoginAttempts] = useState<number>(() => {
+    try { return Number(localStorage.getItem('aa_login_attempts') ?? 0) || 0; } catch { return 0; }
+  });
+  const [lockUntil, setLockUntil] = useState<number>(() => {
+    try { return Number(localStorage.getItem('aa_login_lock_until') ?? 0) || 0; } catch { return 0; }
+  });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const isLocked = lockUntil > nowMs;
+  const lockSecondsLeft = isLocked ? Math.ceil((lockUntil - nowMs) / 1000) : 0;
+
+  useEffect(() => {
+    if (!isLocked) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+  return () => clearInterval(id);
+  }, [isLocked]);
+
+  const persistThrottle = (attempts: number, until: number) => {
+    setLoginAttempts(attempts);
+    setLockUntil(until);
+    try {
+      localStorage.setItem('aa_login_attempts', String(attempts));
+      localStorage.setItem('aa_login_lock_until', String(until));
+    } catch { /* private mode: in-memory only */ }
+  };
   const [loginMethod, setLoginMethod] = useState<'email' | 'member'>('email');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -91,7 +119,7 @@ const Login: React.FC = () => {
   const [showMemberSuggestions, setShowMemberSuggestions] = useState(false);
   const [isSearchingMember, setIsSearchingMember] = useState(false);
 
-  const { signIn, user } = useAuth();
+  const { signIn, user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -201,6 +229,7 @@ const Login: React.FC = () => {
     }
 
     setError('');
+    setLoginAttempted(true);
     setLoading(true);
 
     try {
@@ -225,21 +254,18 @@ const Login: React.FC = () => {
       }
 
       await signIn(loginEmail, formData.password);
-      setLoginAttempts(0);
+      persistThrottle(0, 0);
 
     } catch (err: unknown) {
       console.error('Login error:', err);
       const errorObj = err as { message?: string; code?: string };
 
       const newAttempts = loginAttempts + 1;
-      setLoginAttempts(newAttempts);
-
       if (newAttempts >= 3) {
-        setIsLocked(true);
-        setTimeout(() => {
-          setIsLocked(false);
-          setLoginAttempts(0);
-        }, 5 * 60 * 1000);
+        persistThrottle(0, Date.now() + 5 * 60 * 1000);
+        setNowMs(Date.now());
+      } else {
+        persistThrottle(newAttempts, 0);
       }
 
       const msg = errorObj.message ?? '';
@@ -247,10 +273,10 @@ const Login: React.FC = () => {
         setError('ইমেইল/মেম্বার আইডি বা পাসওয়ার্ড ভুল হয়েছে।');
       } else if (msg.includes('invalid-email')) {
         setError('সঠিক ইমেইল ঠিকানা দিন।');
-      } else if (msg.includes('too-many-requests')) {
+      } else if (msg.includes('too-many-requests') || msg.includes('Too many requests') || msg.includes('rate limit')) {
         setError('অনেকবার ভুল চেষ্টা। ৫ মিনিট পর আবার চেষ্টা করুন।');
-        setIsLocked(true);
-        setTimeout(() => setIsLocked(false), 5 * 60 * 1000);
+        persistThrottle(0, Date.now() + 5 * 60 * 1000);
+        setNowMs(Date.now());
       } else {
         setError(errorObj.message ?? 'লগইন করতে সমস্যা।');
       }
@@ -260,6 +286,12 @@ const Login: React.FC = () => {
   };
 
   // ─── Render ──────────────────────────────────────────────────────
+
+  // Session still restoring (or already logged in, redirect pending):
+  // neutral loading screen instead of flashing the login form.
+  if ((authLoading && !loginAttempted) || user) {
+    return <AuthLoadingScreen />;
+  }
 
   return (
     <div className="min-h-screen flex bg-slate-50">
@@ -454,21 +486,16 @@ const Login: React.FC = () => {
                   লগইন হচ্ছে…
                 </>
               ) : isLocked ? (
-                'অপেক্ষা করুন… (' + Math.ceil((5 * 60 * 1000 - (Date.now() % (5 * 60 * 1000))) / 60000) + ' মিনিট)'
+                `অপেক্ষা করুন… (${Math.floor(lockSecondsLeft / 60)}:${String(lockSecondsLeft % 60).padStart(2, '0')})`
               ) : (
                 'প্রবেশ করুন'
               )}
             </button>
 
-            {/* Forgot password */}
-            <div className="text-center">
-              <Link
-                to="/forgot-password"
-                className="text-xs font-medium text-slate-400 hover:text-[hsl(160,84%,19%)] transition-colors underline-offset-4 hover:underline"
-              >
-                পাসওয়ার্ড ভুলে গেছেন?
-              </Link>
-            </div>
+            {/* No forgot-password flow by design (security): admin resets. */}
+            <p className="text-center text-xs font-medium text-slate-500">
+              পাসওয়ার্ড ভুলে গেলে অ্যাডমিনের সঙ্গে যোগাযোগ করুন
+            </p>
           </form>
 
           {/* Footer note */}

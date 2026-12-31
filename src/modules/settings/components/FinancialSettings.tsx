@@ -115,7 +115,7 @@ const FinancialSettings: React.FC<FinancialSettingsProps> = ({ settings, updateS
   const decimalSeparator = settings.financial?.decimalSeparator || '.';
   const currencySymbol = settings.financial?.currencySymbol || '৳';
   const currencyPosition = settings.financial?.currencyPosition || 'after';
-  const dateFormat = settings.financial?.dateFormat || 'DD/MM/YYYY';
+  const dateFormat = settings.financial?.dateFormat || 'DD-MMM-YYYY';
 
   // ---- সমিতি Cycle / মেয়াদ ----
   // DB financial jsonb-তে snake_case seed থাকতে পারে (establishment_date ইত্যাদি)
@@ -234,7 +234,7 @@ const FinancialSettings: React.FC<FinancialSettingsProps> = ({ settings, updateS
       case 'MM/DD/YYYY': return `${month}/${day}/${year}`;
       case 'YYYY-MM-DD': return `${year}-${month}-${day}`;
       case 'DD-MMM-YYYY': return `${day}-${monthName}-${year}`;
-      default: return `${day}/${month}/${year}`;
+      default: return `${day}-${monthName}-${year}`;
     }
   };
 

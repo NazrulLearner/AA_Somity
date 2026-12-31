@@ -676,6 +676,18 @@ export async function finalizeRenewal(input: {
 
   const oldCycle = await requireActiveCycle();
 
+  // Safety (2026-12-31 audit): renewal must never run before the cycle ends.
+  // The finalize steps below are separate client writes (not one atomic RPC),
+  // so the UI keeps the button disabled until an atomic RPC exists; this
+  // guard is defence-in-depth if finalizeRenewal is called from elsewhere.
+  const todayISO = new Date().toISOString().slice(0, 10);
+  if (todayISO <= oldCycle.endDate) {
+    throw new Error(
+      `সাইকেল ${oldCycle.cycleNumber} এখনো শেষ হয়নি (শেষ তারিখ ${oldCycle.endDate})। ` +
+        'সাইকেল শেষ হওয়ার আগে নবায়ন করা যাবে না।',
+    );
+  }
+
   // Refuse to compound a half-finished earlier renewal.
   const pendingRes = await supabase
     .from('renewal_settlements')

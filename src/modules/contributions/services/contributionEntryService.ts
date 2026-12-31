@@ -352,7 +352,7 @@ export async function getContributionHistory(
         'receipt_number, collector_id, collector_member_id, collector_name, ' +
         'collector_member_number, payment_method, destination_type, ' +
         'destination_bank_account_id, payment_reference, batch_id, created_by, created_at, ' +
-        'member:members!contributions_member_id_fkey(name, member_number, phone), ' +
+        'member:members!contributions_member_id_fkey(name, member_number), ' +
         'collector_member:members!contributions_collector_member_id_fkey(name, member_number), ' +
         'destination_bank:bank_accounts!contributions_destination_bank_account_id_fkey(name, bank_name, account_number)',
     )
@@ -371,7 +371,7 @@ export async function getContributionHistory(
     .select(
       'id, member_id, type, amount, month, year, date, status, notes, ' +
         'receipt_number, collector_id, created_by, created_at, ' +
-        'member:members!contributions_member_id_fkey(name, member_number, phone)',
+        'member:members!contributions_member_id_fkey(name, member_number)',
     )
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })
@@ -388,7 +388,7 @@ export async function getContributionHistory(
     .select(
       'id, member_id, type, amount, month, year, date, status, notes, ' +
         'receipt_number, collector_id, created_by, created_at, ' +
-        'member:members!contributions_member_id_fkey(name, member_number, phone)',
+        'member:members!contributions_member_id_fkey(name, member_number)',
     )
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })

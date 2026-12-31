@@ -6,55 +6,58 @@
 
 import { supabase } from '../../../services/supabase/client';
 import { calculateCollectionRate } from '../../../utils/calculations/contributionCalculator';
-import { getAllMembersCycleWealth } from './feeCycleService';
+import { getActiveCycle, getAllMembersCycleWealth } from './feeCycleService';
 import type { FeeSummary, FeeTransaction } from '../../../types';
 
 /** Supabase undefined সহ্য করে না */
 const clean = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 
+// আসল contributions কলাম: amount / payment_method / destination_type /
+// date / fee_month / receipt_number। পুরনো fee_amount/pay_type/member_name
+// কলাম নতুন entry ভরে না — ওগুলো পড়লে সবসময় 0/খালি আসত (BROKEN ছিল)।
 const mapTransaction = (data: any): FeeTransaction => ({
   id: data.id,
-  amount: data.amount || 0,
-  feeAmount: data.fee_amount || 0,
+  amount: Number(data.amount ?? 0),
+  feeAmount: Number(data.amount ?? 0),
   balanceDue: data.balance_due || 0,
   collectionStatus: data.collection_status || 'collected',
   status: data.status || 'paid',
-  payType: data.pay_type || 'cash',
-  feeType: data.fee_type || 'monthly',
+  payType: data.payment_method || 'cash',
+  feeType: data.type || 'monthly_fee',
   isAdvancePayment: data.is_advance_payment || false,
   isPartialPayment: data.is_partial_payment || false,
   remarks: data.remarks || null,
-  createdAt: data.created_at,
+  createdAt: data.date || data.created_at,
   updatedAt: data.updated_at || null,
-  paymentDate: data.payment_date,
+  paymentDate: data.date,
   paymentPeriod: data.payment_period || '',
-  receiptId: data.receipt_id || '',
+  receiptId: data.receipt_number || '',
   receiptFooter: data.receipt_footer || '',
   referenceNo: data.reference_no || null,
   transferReference: data.transfer_reference || null,
   memberId: data.member_id || '',
-  memberName: data.member_name || '',
+  memberName: '',
   memberShare: data.member_share || 0,
-  collectorId: data.collector_id || null,
-  collectorMemberId: data.collector_member_id || null,
+  collectorId: data.collector_member_id || data.collector_id || null,
+  collectorMemberId: data.collector_member_number || null,
   collectorName: data.collector_name || null,
   enteredById: data.entered_by_id || '',
   enteredByMemberId: data.entered_by_member_id || '',
   enteredByName: data.entered_by_name || '',
-  paymentMethod: data.payment_method || data.pay_type || 'cash',
-  paymentReferenceNo: data.payment_reference_no || null,
+  paymentMethod: data.payment_method || 'cash',
+  paymentReferenceNo: data.payment_reference || null,
   depositBankName: data.deposit_bank_name || null,
   depositDate: data.deposit_date || null,
   depositorName: data.depositor_name || null,
   depositorId: data.depositor_id || null,
   depositReference: data.deposit_reference || null,
-  depositStatus: data.deposit_status || 'pending',
-  feeMonthFrom: data.fee_month_from || '',
-  feeMonthTo: data.fee_month_to || '',
+  depositStatus: data.destination_type || 'collector_cash',
+  feeMonthFrom: data.fee_month ? String(data.fee_month).slice(0, 7) : '',
+  feeMonthTo: data.fee_month ? String(data.fee_month).slice(0, 7) : '',
   feeYearFrom: data.fee_year_from || 0,
   feeYearTo: data.fee_year_to || 0,
   month: data.month || '',
-  monthsPaid: data.months_paid || 0,
+  monthsPaid: 1,
   paidMonths: data.paid_months || [],
   paidYears: data.paid_years || [],
   paidMonthsDetails: data.paid_months_details || [],
@@ -78,10 +81,13 @@ export const summaryService = {
       // Get all transactions (limit 1000)
       const transactions = await this.getAllTransactionsForSummary(1000);
 
-      const totalCollected = transactions.reduce((sum, t) => sum + (t.feeAmount || 0), 0);
+      const completed = transactions.filter(
+        (t) => t.status === 'completed' && (!t.feeType || t.feeType === 'monthly_fee' || t.feeType === 'monthly'),
+      );
+      const totalCollected = completed.reduce((sum, t) => sum + (t.feeAmount || 0), 0);
 
       const now = new Date();
-      const thisMonthTransactions = transactions.filter(t => {
+      const thisMonthTransactions = completed.filter(t => {
         const date = new Date(t.createdAt);
         return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
       });
@@ -89,7 +95,7 @@ export const summaryService = {
 
       const lastMonth = new Date(now);
       lastMonth.setMonth(now.getMonth() - 1);
-      const lastMonthTransactions = transactions.filter(t => {
+      const lastMonthTransactions = completed.filter(t => {
         const date = new Date(t.createdAt);
         return date.getMonth() === lastMonth.getMonth() && date.getFullYear() === lastMonth.getFullYear();
       });
@@ -127,44 +133,45 @@ export const summaryService = {
     }
   },
 
+  /**
+   * টাকা কোথায় আছে — চলতি cycle-এর monthly_fee জমা destination অনুযায়ী।
+   * পুরনো সংস্করণ fee_amount/collection_status কলাম পড়ত, যেগুলো নতুন
+   * entry ভরে না — তাই সবসময় 0 দেখাত (BROKEN ছিল)। এখন আসল কলাম:
+   * amount + destination_type, Member Dues-এর cycle হিসাবের সঙ্গে মিলিয়ে
+   * (cancelled বাদ, cycle_id মিললে সেই cycle, না হলে fee_month cycle-এর ভিতরে)।
+   */
   async getCollectionStatusSummary(): Promise<{
-    collectedAmount: number;
-    depositedAmount: number;
-    transferredAmount: number;
-    pendingTransactions: FeeTransaction[];
+    destinationTotals: Record<string, number>;
+    totalCollected: number;
   }> {
-    try {
-      const transactions = await this.getAllTransactionsForSummary(1000);
-
-      const collectedAmount = transactions
-        .filter(t => t.collectionStatus === 'collected')
-        .reduce((sum, t) => sum + (t.feeAmount || 0), 0);
-
-      const depositedAmount = transactions
-        .filter(t => t.collectionStatus === 'deposited')
-        .reduce((sum, t) => sum + (t.feeAmount || 0), 0);
-
-      const transferredAmount = transactions
-        .filter(t => t.collectionStatus === 'transferred')
-        .reduce((sum, t) => sum + (t.feeAmount || 0), 0);
-
-      const pendingTransactions = transactions.filter(t => t.collectionStatus === 'collected');
-
-      return {
-        collectedAmount,
-        depositedAmount,
-        transferredAmount,
-        pendingTransactions,
-      };
-    } catch (error) {
-      console.error('Error getting collection status summary:', error);
-      return {
-        collectedAmount: 0,
-        depositedAmount: 0,
-        transferredAmount: 0,
-        pendingTransactions: [],
-      };
+    const { cycle, missingTable } = await getActiveCycle();
+    if (missingTable || !cycle) {
+      throw new Error('কোনো সক্রিয় ফি সাইকেল পাওয়া যায়নি। অ্যাডমিনকে জানান।');
     }
+    const { data, error } = await supabase
+      .from('contributions')
+      .select('amount, destination_type, status, type, cycle_id, fee_month')
+      .eq('type', 'monthly_fee')
+      .neq('status', 'cancelled');
+    if (error) throw error;
+
+    const startKey = cycle.startDate.slice(0, 7);
+    const endKey = cycle.endDate.slice(0, 7);
+    const destinationTotals: Record<string, number> = {};
+    let totalCollected = 0;
+    for (const row of data ?? []) {
+      const inCycle = row.cycle_id
+        ? row.cycle_id === cycle.id
+        : !!row.fee_month &&
+          String(row.fee_month).slice(0, 7) >= startKey &&
+          String(row.fee_month).slice(0, 7) <= endKey;
+      if (!inCycle) continue;
+      const amount = Number(row.amount ?? 0);
+      const key = row.destination_type || 'unknown';
+      destinationTotals[key] = (destinationTotals[key] ?? 0) + amount;
+      totalCollected += amount;
+    }
+    return { destinationTotals, totalCollected };
   },
 
   async getAllTransactionsForSummary(limitCount: number = 1000): Promise<FeeTransaction[]> {
@@ -193,7 +200,7 @@ export const summaryService = {
       const { data, error } = await supabase
         .from('contributions')
         .select('*')
-        .eq('collector_id', collectorId)
+        .eq('collector_member_id', collectorId)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -203,11 +210,12 @@ export const summaryService = {
       let transactionCount = 0;
 
       (data || []).forEach(doc => {
-        const amount = doc.fee_amount || 0;
+        const amount = Number(doc.amount ?? 0);
+        if (doc.status !== 'completed') return;
         transactionCount++;
         totalCollected += amount;
 
-        if (doc.collection_status === 'deposited') {
+        if (doc.destination_type === 'somity_bank') {
           totalDeposited += amount;
         }
       });
@@ -238,15 +246,19 @@ export const summaryService = {
     byPaymentMethod: Record<string, { count: number; amount: number }>;
   }> {
     try {
-      const startISO = startDate.toISOString();
-      const endISO = endDate.toISOString();
-
+      // local তারিখ (toISOString UTC-তে দিন বদলে দিতে পারে);
+      // শুধু সম্পন্ন মাসিক চাঁদা — Overview-র "এই মাসে জমা"।
+      // error হলে শূন্য ফেরত না দিয়ে throw: শূন্য আসল হিসাব বলে
+      // ভুল বোঝা যেত (আগের আচরণ)।
+      const ymd = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const { data, error } = await supabase
         .from('contributions')
         .select('*')
-        .gte('created_at', startISO)
-        .lte('created_at', endISO)
-        .order('created_at', { ascending: false });
+        .eq('type', 'monthly_fee')
+        .gte('date', ymd(startDate))
+        .lte('date', ymd(endDate))
+        .order('date', { ascending: false });
 
       if (error) throw error;
 
@@ -255,8 +267,9 @@ export const summaryService = {
       const byPaymentMethod: Record<string, { count: number; amount: number }> = {};
 
       (data || []).forEach(doc => {
-        const amount = doc.fee_amount || 0;
-        const payType = doc.pay_type || 'cash';
+        const amount = Number(doc.amount ?? 0);
+        const payType = doc.payment_method || 'cash';
+        if (doc.status !== 'completed') return;
 
         transactionCount++;
         totalAmount += amount;
@@ -275,11 +288,7 @@ export const summaryService = {
       };
     } catch (error) {
       console.error('Error getting date range summary:', error);
-      return {
-        totalAmount: 0,
-        transactionCount: 0,
-        byPaymentMethod: {},
-      };
+      throw error;
     }
   },
 };

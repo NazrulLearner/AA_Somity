@@ -54,6 +54,69 @@
     --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     
+    /* ===== Official Somity theme tokens =====
+       Member Dues / Contribution Entry colour system (see THEME.md).
+       RGB triplets so Tailwind opacity modifiers work.
+       Colour only — layout/design stays per page. */
+    --color-somity-bg: 237 242 239;              /* #edf2ef page background */
+    --color-somity-card: 255 255 255;            /* #ffffff card */
+    --color-somity-surface: 249 250 251;         /* #f9fafb gray-50 */
+    --color-somity-surface-muted: 243 244 246;   /* #f3f4f6 gray-100 */
+
+    --color-somity-primary: 6 95 70;             /* #065f46 emerald-800 */
+    --color-somity-primary-dark: 6 78 59;        /* #064e3b emerald-900 hover */
+    --color-somity-primary-light: 4 120 87;      /* #047857 emerald-700 */
+    --color-somity-primary-accent: 5 150 105;    /* #059669 emerald-600 */
+    --color-somity-primary-ring: 16 185 129;     /* #10b981 emerald-500 */
+    --color-somity-primary-border-hover: 52 211 153; /* #34d399 emerald-400 */
+    --color-somity-primary-border: 167 243 208;  /* #a7f3d0 emerald-200 */
+    --color-somity-primary-soft-strong: 209 250 229; /* #d1fae5 emerald-100 */
+    --color-somity-primary-soft: 236 253 245;    /* #ecfdf5 emerald-50 */
+
+    --color-somity-due: 220 38 38;               /* #dc2626 red-600 dues/danger only */
+    --color-somity-due-dark: 185 28 28;          /* #b91c1c red-700 */
+    --color-somity-due-deep: 153 27 27;          /* #991b1b red-800 */
+    --color-somity-due-border-strong: 248 113 113; /* #f87171 red-400 */
+    --color-somity-due-ring: 252 165 165;        /* #fca5a5 red-300 */
+    --color-somity-due-border: 254 202 202;      /* #fecaca red-200 */
+    --color-somity-due-soft-strong: 254 226 226; /* #fee2e2 red-100 */
+    --color-somity-due-soft: 254 242 242;        /* #fef2f2 red-50 */
+
+    --color-somity-advance: 2 132 199;           /* #0284c7 sky-600 advance/info */
+    --color-somity-advance-dark: 3 105 161;      /* #0369a1 sky-700 */
+    --color-somity-advance-deep: 7 89 133;       /* #075985 sky-800 */
+    --color-somity-advance-border: 186 230 253;  /* #bae6fd sky-200 */
+    --color-somity-advance-soft-strong: 224 242 254; /* #e0f2fe sky-100 */
+    --color-somity-advance-soft: 240 249 255;    /* #f0f9ff sky-50 */
+
+    --color-somity-info: 29 78 216;              /* #1d4ed8 blue-700 claimed/info */
+    --color-somity-info-soft: 219 234 254;       /* #dbeafe blue-100 */
+
+    --color-somity-warning: 217 119 6;           /* #d97706 amber-600 */
+    --color-somity-warning-dark: 180 83 9;       /* #b45309 amber-700 */
+    --color-somity-warning-text: 146 64 14;      /* #92400e amber-800 */
+    --color-somity-warning-deep: 120 53 15;      /* #78350f amber-900 */
+    --color-somity-warning-border-strong: 252 211 77; /* #fcd34d amber-300 */
+    --color-somity-warning-border: 253 230 138;  /* #fde68a amber-200 */
+    --color-somity-warning-soft-strong: 254 243 199; /* #fef3c7 amber-100 */
+    --color-somity-warning-soft: 255 251 235;    /* #fffbeb amber-50 */
+
+    --color-somity-success: 22 163 74;           /* #16a34a green-600 */
+    --color-somity-success-dark: 21 128 61;      /* #15803d green-700 */
+    --color-somity-success-border-hover: 74 222 128; /* #4ade80 green-400 */
+    --color-somity-success-soft-strong: 220 252 231; /* #dcfce7 green-100 */
+    --color-somity-success-soft: 240 253 244;    /* #f0fdf4 green-50 */
+
+    --color-somity-text: 17 24 39;               /* #111827 gray-900 */
+    --color-somity-text-soft: 31 41 55;          /* #1f2937 gray-800 */
+    --color-somity-text-secondary: 55 65 81;     /* #374151 gray-700 */
+    --color-somity-text-tertiary: 75 85 99;      /* #4b5563 gray-600 */
+    --color-somity-muted: 107 114 128;           /* #6b7280 gray-500 */
+    --color-somity-faint: 156 163 175;           /* #9ca3af gray-400 */
+    --color-somity-border-strong: 209 213 219;   /* #d1d5db gray-300 */
+    --color-somity-border: 229 231 235;          /* #e5e7eb gray-200 */
+    --color-somity-border-soft: 243 244 246;     /* #f3f4f6 gray-100 */
+
     /* Sidebar (dark) */
     --sidebar-background: 222 47% 11%;
     --sidebar-foreground: 210 40% 90%;
@@ -115,6 +178,43 @@
 }
 
 @layer components {
+  /* ===== Official Somity theme helpers (colour only, no layout forcing) =====
+     See THEME.md. Page keeps its own layout; add padding/width per page.
+     Utilities (rounded-2xl, p-4, ...) override these when combined. */
+  .somity-page-bg {
+    background-color: rgb(var(--color-somity-bg));
+  }
+  .somity-card {
+    background-color: rgb(var(--color-somity-card));
+    border: 1px solid rgb(var(--color-somity-border));
+    border-radius: 0.75rem; /* rounded-xl */
+    box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); /* shadow-sm */
+  }
+  /* Card top-border accent: green normally, red only for dues/danger,
+     blue only for advance/info. */
+  .somity-card-accent {
+    border-top: 4px solid rgb(var(--color-somity-primary));
+  }
+  .somity-card-accent-due {
+    border-top: 4px solid rgb(var(--color-somity-due));
+  }
+  .somity-card-accent-advance {
+    border-top: 4px solid rgb(var(--color-somity-advance));
+  }
+  .somity-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 font-semibold text-white transition-colors;
+    min-height: 44px;
+    background-color: rgb(var(--color-somity-primary));
+  }
+  .somity-btn-primary:hover {
+    background-color: rgb(var(--color-somity-primary-dark));
+  }
+  .somity-btn-primary:disabled {
+    cursor: not-allowed;
+    background-color: rgb(var(--color-somity-border-strong));
+    color: rgb(var(--color-somity-text-tertiary));
+  }
+
   /* Investment form input */
   .inp {
     @apply h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary;

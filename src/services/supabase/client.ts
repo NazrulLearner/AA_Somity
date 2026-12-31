@@ -81,6 +81,46 @@ export async function createMemberAccountViaEdgeFunction(params: {
   return data as CreateMemberAccountResult;
 }
 
+/**
+ * Admin sets a new temporary password for a member (forgot-password
+ * replacement). Server-side via the same Edge Function; caller must be
+ * admin/super_admin (verified there). Member changes it after login
+ * from Settings -> Account.
+ */
+export async function resetMemberPasswordViaEdgeFunction(params: {
+  targetUserId: string;
+  newPassword: string;
+}): Promise<void> {
+  const { data, error } = await supabase.functions.invoke(
+    'create-member-account',
+    { body: { action: 'reset_password', ...params } },
+  );
+  if (error) {
+    let code = 'function_error';
+    let messageBn = 'পাসওয়ার্ড বদলাতে সমস্যা। আবার চেষ্টা করুন।';
+    let status: number | undefined;
+    const ctx: any = (error as any)?.context;
+    if (ctx && typeof ctx.status === 'number') status = ctx.status;
+    try {
+      const body = ctx && typeof ctx.json === 'function' ? await ctx.json() : null;
+      if (body?.code) code = body.code;
+      if (body?.message_bn) messageBn = body.message_bn;
+    } catch { /* keep defaults */ }
+    if (status === 404 || code === 'NOT_FOUND' || /not found/i.test(error.message ?? '')) {
+      code = 'function_not_deployed';
+      messageBn =
+        'Edge Function এখনো deploy করা হয়নি। supabase/AUTH-SECURITY-GUIDE.md ধরে deploy করুন।';
+    }
+    throw new CreateMemberAccountError(code, messageBn, status);
+  }
+  if (!data?.ok) {
+    throw new CreateMemberAccountError(
+      data?.code ?? 'function_error',
+      data?.message_bn ?? 'পাসওয়ার্ড বদলাতে সমস্যা। আবার চেষ্টা করুন।',
+    );
+  }
+}
+
 // Database types (generated from Supabase CLI: `supabase gen types typescript --project-id <ref> > src/types/database.ts`)
 export type Database = {
   public: {

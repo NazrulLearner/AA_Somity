@@ -1,16 +1,14 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
+import AuthLoadingScreen from './AuthLoadingScreen';
 
 const DashboardRedirect: React.FC = () => {
   const { user, loading, isSuperAdmin, userData } = useAuth();
 
+  // Session still restoring: neutral loading screen, never /login.
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600"></div>
-      </div>
-    );
+    return <AuthLoadingScreen />;
   }
 
   if (!user) {

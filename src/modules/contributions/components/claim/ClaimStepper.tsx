@@ -16,17 +16,17 @@ const ClaimStepper: React.FC<{ step: number }> = ({ step }) => (
           key={label}
           aria-current={active ? 'step' : undefined}
           className={`flex items-center gap-2 rounded-xl border bg-white px-3 py-2 min-h-[52px] ${
-            active ? 'border-green-600' : 'border-gray-200'
+            active ? 'border-somity-success' : 'border-somity-border'
           }`}
         >
           <span
             className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-              done ? 'bg-green-700 text-white' : active ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600'
+              done ? 'bg-somity-success-dark text-white' : active ? 'bg-somity-success text-white' : 'bg-somity-surface-muted text-somity-text-tertiary'
             }`}
           >
             {done ? <Check size={16} /> : toBn(n)}
           </span>
-          <span className="text-xs sm:text-sm font-semibold text-gray-800 leading-tight">{label}</span>
+          <span className="text-xs sm:text-sm font-semibold text-somity-text-soft leading-tight">{label}</span>
         </li>
       );
     })}

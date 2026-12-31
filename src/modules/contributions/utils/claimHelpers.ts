@@ -1,10 +1,12 @@
 // src/modules/contributions/utils/claimHelpers.ts
 import type { ClaimFormValues, ClaimMethod, ClaimStatus } from '../types/claims';
+import { formatAmountSettings } from '../../../utils/formatters/formatService';
 
 export const toBn = (value: number | string): string =>
   String(value).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
 
-export const money = (amount: number): string => `৳${amount.toLocaleString('en-IN')}`;
+/** Amount সবসময় Settings format-এ (FORMAT.md; default `1,500.00 ৳`) */
+export const money = (amount: number): string => formatAmountSettings(amount);
 
 export const monthKey = (year: number, monthIndex: number): string =>
   `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
@@ -28,10 +30,10 @@ export const isMobileWallet = (m: ClaimMethod) => m === 'bikash' || m === 'nogod
 export const methodLabel = (m: ClaimMethod) => CLAIM_METHODS.find((x) => x.id === m)?.label ?? m;
 
 export const CLAIM_STATUS_UI: Record<ClaimStatus, { label: string; cls: string }> = {
-  pending: { label: 'যাচাই চলছে', cls: 'bg-blue-100 text-blue-700' },
-  approved: { label: 'অনুমোদিত', cls: 'bg-green-100 text-green-700' },
-  rejected: { label: 'প্রত্যাখ্যাত', cls: 'bg-red-100 text-red-700' },
-  cancelled: { label: 'প্রত্যাহার করা', cls: 'bg-gray-100 text-gray-600' },
+  pending: { label: 'যাচাই চলছে', cls: 'bg-somity-info-soft text-somity-info' },
+  approved: { label: 'অনুমোদিত', cls: 'bg-somity-primary-soft-strong text-somity-primary' },
+  rejected: { label: 'প্রত্যাখ্যাত', cls: 'bg-somity-due-soft-strong text-somity-due-dark' },
+  cancelled: { label: 'প্রত্যাহার করা', cls: 'bg-somity-surface-muted text-somity-text-tertiary' },
 };
 
 /** Settings-এ pay-to তথ্য বসানো না থাকলে member-কে দেখানোর বার্তা */

@@ -3,8 +3,10 @@ import React, { createContext, useContext, useState, useEffect, type ReactNode }
 import { useAuth } from '../providers/AuthProvider'
 import { supabase } from '../../services/supabase/client'
 import { DEFAULT_SOMITY_SETTINGS } from '../../types/settings'
-import { formatDate } from '../../utils/formatters/dateFormatter'
-import { formatAmount, type AmountFormatOptions } from '../../utils/formatters/amountFormatter'
+import {
+  formatAmountSettings, formatDateSettings, formatMonthBn,
+  resolveFormatSettings, setFormatSettings,
+} from '../../utils/formatters/formatService'
 
 // ============================================
 // TYPES
@@ -26,6 +28,7 @@ interface SomitySettingsContextType {
   getDecimalSeparator: () => string
   formatDate: (date: any) => string
   formatAmount: (amount: any) => string
+  formatMonth: (ym: string | null | undefined) => string
 }
 
 // ============================================
@@ -71,7 +74,9 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
       .channel(`somity_settings_changes_${suffix}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'somity_settings' }, (payload) => {
         if (payload.new) {
-          setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...payload.new })
+          const merged = { ...DEFAULT_SOMITY_SETTINGS, ...payload.new }
+          setFormatSettings(merged.financial)
+          setSettings(merged)
         }
       })
       .subscribe()
@@ -94,7 +99,11 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
 
       if (cancelled) return
       if (settingsData) {
-        setSettings({ ...DEFAULT_SOMITY_SETTINGS, ...settingsData })
+        const merged = { ...DEFAULT_SOMITY_SETTINGS, ...settingsData }
+        setFormatSettings(merged.financial)
+        setSettings(merged)
+      } else {
+        setFormatSettings(DEFAULT_SOMITY_SETTINGS.financial)
       }
       setLoading(false)
     }
@@ -151,25 +160,19 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
     return value !== undefined ? value : defaultValue
   }
 
-  const getDateFormat = () => settings?.financial?.dateFormat || 'DD/MM/YYYY'
-  const getCurrencySymbol = () => settings?.financial?.currencySymbol || '৳'
-  const getCurrencyCode = () => settings?.financial?.currencyCode || 'BDT'
-  const getCurrencyPosition = () => settings?.financial?.currencyPosition || 'after'
-  const getDecimalPlaces = () => settings?.financial?.decimalPlaces || 2
-  const getThousandSeparator = () => settings?.financial?.thousandSeparator || ','
-  const getDecimalSeparator = () => settings?.financial?.decimalSeparator || '.'
+  // Format মান সবসময় central formatService দিয়ে (FORMAT.md);
+  // settings অনুপস্থিত হলে default: 1,234,567.00 ৳ / 01-Apr-2026
+  const fmt = () => resolveFormatSettings(settings?.financial)
+  const getDateFormat = () => fmt().dateFormat
+  const getCurrencySymbol = () => fmt().currencySymbol
+  const getCurrencyCode = () => fmt().currencyCode
+  const getCurrencyPosition = () => fmt().currencyPosition
+  const getDecimalPlaces = () => fmt().decimalPlaces
+  const getThousandSeparator = () => fmt().thousandSeparator
+  const getDecimalSeparator = () => fmt().decimalSeparator
 
-  const formatDateHelper = (date: any) => formatDate(date, getDateFormat())
-
-  const formatAmountHelper = (amount: any) => {
-    const options: AmountFormatOptions = {
-      currencySymbol: getCurrencySymbol(),
-      decimalPlaces: getDecimalPlaces(),
-      thousandSeparator: getThousandSeparator(),
-      position: getCurrencyPosition()
-    }
-    return formatAmount(amount, options)
-  }
+  const formatDateHelper = (date: any) => formatDateSettings(date, settings?.financial)
+  const formatAmountHelper = (amount: any) => formatAmountSettings(amount, settings?.financial)
 
   const value: SomitySettingsContextType = {
     settings,
@@ -186,7 +189,8 @@ export const SomitySettingsProvider: React.FC<SomitySettingsProviderProps> = ({ 
     getThousandSeparator,
     getDecimalSeparator,
     formatDate: formatDateHelper,
-    formatAmount: formatAmountHelper
+    formatAmount: formatAmountHelper,
+    formatMonth: formatMonthBn
   }
 
   return (

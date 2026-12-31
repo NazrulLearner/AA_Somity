@@ -1,7 +1,7 @@
 // src/pages/Users/index.tsx
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase } from '../../../services/supabase/client';
+import { supabase, resetMemberPasswordViaEdgeFunction } from '../../../services/supabase/client';
 import type { UserRole } from '../../../types';
 import { 
   Users, 
@@ -39,6 +39,12 @@ const UsersList: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'blocked'>('all');
   const [actionMenu, setActionMenu] = useState<string | null>(null);
   const [blockingId, setBlockingId] = useState<string | null>(null);
+  // Admin password reset (forgot-password replacement, admin-only page)
+  const [resetTarget, setResetTarget] = useState<AppUser | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetDone, setResetDone] = useState(false);
 
   useEffect(() => {
     loadUsers();
@@ -121,6 +127,43 @@ const UsersList: React.FC = () => {
     } finally {
       setBlockingId(null);
       setActionMenu(null);
+    }
+  };
+
+  const openReset = (user: AppUser) => {
+    setResetTarget(user);
+    setResetPassword('');
+    setResetError('');
+    setResetDone(false);
+    setActionMenu(null);
+  };
+
+  const generateTempPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(10);
+    crypto.getRandomValues(bytes);
+    setResetPassword(Array.from(bytes, (b) => chars[b % chars.length]).join(''));
+  };
+
+  const submitReset = async () => {
+    if (!resetTarget || resetting) return;
+    if (resetPassword.length < 8) {
+      setResetError('পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।');
+      return;
+    }
+    if (!window.confirm(`${resetTarget.fullName}-এর জন্য নতুন অস্থায়ী পাসওয়ার্ড সেট করবেন? পুরনো পাসওয়ার্ড আর চলবে না।`)) return;
+    setResetting(true);
+    setResetError('');
+    try {
+      await resetMemberPasswordViaEdgeFunction({
+        targetUserId: resetTarget.uid,
+        newPassword: resetPassword,
+      });
+      setResetDone(true);
+    } catch (error: any) {
+      setResetError(error?.message || 'পাসওয়ার্ড বদলাতে সমস্যা। আবার চেষ্টা করুন।');
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -333,6 +376,13 @@ const UsersList: React.FC = () => {
                               )}
                               {user.status === 'active' ? 'Block User' : 'Unblock User'}
                             </button>
+                            <button
+                              onClick={() => openReset(user)}
+                              className="flex items-center w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                            >
+                              <Shield size={16} className="mr-3 text-emerald-700" />
+                              নতুন পাসওয়ার্ড সেট করুন
+                            </button>
                             <div className="border-t my-1"></div>
                             <button
                               onClick={() => handleDeleteUser(user.uid, user.fullName)}
@@ -352,6 +402,70 @@ const UsersList: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl border-t-4 border-emerald-800">
+            <h2 className="text-lg font-bold text-gray-900">নতুন অস্থায়ী পাসওয়ার্ড</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              {resetTarget.fullName} ({resetTarget.email}) — এই পাসওয়ার্ডটি সদস্যকে জানিয়ে দিন।
+              লগইনের পর তিনি Settings → Account থেকে নিজের পাসওয়ার্ড বদলে নেবেন।
+            </p>
+            {resetDone ? (
+              <div className="mt-4 space-y-4">
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800">
+                  পাসওয়ার্ড সেট হয়েছে: <span className="font-mono font-bold">{resetPassword}</span>
+                  <br />এটি এখনই সদস্যকে জানান — পরে আর দেখা যাবে না।
+                </div>
+                <button
+                  onClick={() => setResetTarget(null)}
+                  className="min-h-[44px] w-full rounded-lg bg-emerald-800 px-4 font-semibold text-white hover:bg-emerald-900"
+                >
+                  বন্ধ করুন
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={resetPassword}
+                    onChange={(e) => setResetPassword(e.target.value)}
+                    placeholder="কমপক্ষে ৮ অক্ষর"
+                    className="min-h-[44px] flex-1 rounded-lg border px-3 font-mono text-sm focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={generateTempPassword}
+                    className="min-h-[44px] rounded-lg border border-emerald-800 px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+                  >
+                    তৈরি করুন
+                  </button>
+                </div>
+                {resetError && (
+                  <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">{resetError}</p>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setResetTarget(null)}
+                    disabled={resetting}
+                    className="min-h-[44px] flex-1 rounded-lg border px-4 font-semibold text-gray-700 disabled:opacity-50"
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    onClick={submitReset}
+                    disabled={resetting || resetPassword.length < 8}
+                    className="min-h-[44px] flex-1 rounded-lg bg-emerald-800 px-4 font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+                  >
+                    {resetting ? 'সেট হচ্ছে…' : 'পাসওয়ার্ড সেট করুন'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

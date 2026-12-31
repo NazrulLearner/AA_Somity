@@ -27,7 +27,7 @@ export const parseToDate = (date: any): Date | null => {
  * @param format - Format string (DD/MM/YYYY, MM/DD/YYYY, YYYY-MM-DD, DD-MMM-YYYY, etc.)
  * @returns Formatted date string
  */
-export const formatDateWithFormat = (date: any, format: DateFormatType | string = 'DD/MM/YYYY'): string => {
+export const formatDateWithFormat = (date: any, format: DateFormatType | string = 'DD-MMM-YYYY'): string => {
   if (!date) return 'N/A';
   
   try {
@@ -68,13 +68,13 @@ export const formatDateWithFormat = (date: any, format: DateFormatType | string 
  */
 export const formatDateWithSettings = (
   date: any,
-  dateFormat: DateFormatType = 'DD/MM/YYYY'
+  dateFormat: DateFormatType = 'DD-MMM-YYYY'
 ): string => {
   return formatDateWithFormat(date, dateFormat);
 };
 
-// Default format: DD/MM/YYYY
-export const formatDate = (date: any, format: DateFormatType | string = 'DD/MM/YYYY'): string => {
+// Default format: DD-MMM-YYYY (01-Apr-2026) — settings না থাকলে
+export const formatDate = (date: any, format: DateFormatType | string = 'DD-MMM-YYYY'): string => {
   return formatDateWithFormat(date, format);
 };
 
@@ -84,7 +84,7 @@ export const formatDate = (date: any, format: DateFormatType | string = 'DD/MM/Y
  * @param format - Format string
  * @returns Formatted date and time string
  */
-export const formatDateTime = (date: any, format: string = 'DD/MM/YYYY HH:mm'): string => {
+export const formatDateTime = (date: any, format: string = 'DD-MMM-YYYY HH:mm'): string => {
   if (!date) return 'N/A';
   
   try {

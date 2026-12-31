@@ -68,7 +68,7 @@ type WealthLoad =
   | { kind: 'ok'; rows: CycleWealth[] }
   | { kind: 'error'; message: string };
 
-const CARD = 'rounded-xl border border-gray-200 bg-white shadow-sm';
+const CARD = 'rounded-xl border border-somity-border bg-white shadow-sm';
 
 const MemberLedger: React.FC = () => {
   const [tab, setTab] = useState<Tab>('single');
@@ -323,9 +323,9 @@ const MemberLedger: React.FC = () => {
 
   if (!data) {
     return (
-      <div className="flex h-96 flex-col items-center justify-center gap-3 bg-[#edf2ef] p-4">
-        <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-emerald-800" />
-        <p className="text-sm text-gray-700">Member Dues লোড হচ্ছে…</p>
+      <div className="flex h-96 flex-col items-center justify-center gap-3 bg-somity-bg p-4">
+        <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-somity-primary" />
+        <p className="text-sm text-somity-text-secondary">Member Dues লোড হচ্ছে…</p>
       </div>
     );
   }
@@ -334,17 +334,17 @@ const MemberLedger: React.FC = () => {
   const hasDue = (wealth?.dueMonths.length ?? 0) > 0;
 
   return (
-    <div className="min-h-full bg-[#edf2ef] p-4 md:p-6">
+    <div className="min-h-full bg-somity-bg p-4 md:p-6">
       <div className="mx-auto max-w-6xl space-y-4">
         {/* Header: বামে শিরোনাম, ডানে tab */}
         <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
-            <BookOpen className="h-6 w-6 text-emerald-800" /> Member Dues
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-somity-text">
+            <BookOpen className="h-6 w-6 text-somity-primary" /> Member Dues
           </h1>
           <div
             role="tablist"
             aria-label="লেজার দেখার ধরন"
-            className="flex rounded-lg border border-gray-300 bg-white p-1"
+            className="flex rounded-lg border border-somity-border-strong bg-white p-1"
           >
             {([
               { key: 'single' as Tab, label: 'একক সদস্য' },
@@ -356,10 +356,10 @@ const MemberLedger: React.FC = () => {
                 role="tab"
                 aria-selected={tab === t.key}
                 onClick={() => setTab(t.key)}
-                className={`min-h-[44px] rounded-md px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${
+                className={`min-h-[44px] rounded-md px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-somity-primary-light ${
                   tab === t.key
-                    ? 'bg-emerald-800 text-white'
-                    : 'text-gray-700 hover:bg-gray-100'
+                    ? 'bg-somity-primary text-white'
+                    : 'text-somity-text-secondary hover:bg-somity-surface-muted'
                 }`}
               >
                 {t.label}
@@ -370,16 +370,16 @@ const MemberLedger: React.FC = () => {
 
         {/* আংশিক ডেটা banner */}
         {data.failedTables.length > 0 && (
-          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 print:hidden">
-            <div className="flex items-start gap-2 text-sm text-amber-900">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-somity-warning-border-strong bg-somity-warning-soft p-4 print:hidden">
+            <div className="flex items-start gap-2 text-sm text-somity-warning-deep">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-somity-warning-dark" />
               <div>
                 <p className="font-semibold">কিছু তথ্য আনা যায়নি</p>
                 <p>
                   {data.failedTables.map((f) => f.split(':')[0]).join(', ')} — এই অংশগুলো
                   খালি দেখাতে পারে। বাকি হিসাব ঠিক আছে।
                 </p>
-                <p className="mt-1 break-words text-xs text-amber-800">{data.errorMessage}</p>
+                <p className="mt-1 break-words text-xs text-somity-warning-text">{data.errorMessage}</p>
               </div>
             </div>
             <LedgerButton onClick={reload}>
@@ -389,9 +389,9 @@ const MemberLedger: React.FC = () => {
         )}
 
         {wealthError && (
-          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 print:hidden">
-            <div className="flex items-start gap-2 text-sm text-amber-900">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-somity-warning-border-strong bg-somity-warning-soft p-4 print:hidden">
+            <div className="flex items-start gap-2 text-sm text-somity-warning-deep">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-somity-warning-dark" />
               <div>
                 <p className="font-semibold">Cycle-এর বকেয়া হিসাব আনা যায়নি</p>
                 <p>{wealthError}</p>
@@ -405,8 +405,8 @@ const MemberLedger: React.FC = () => {
 
         {data.members.length === 0 && (
           <div className={`${CARD} p-6 text-center`}>
-            <p className="font-semibold text-gray-900">কোনো সদস্য পাওয়া যায়নি</p>
-            <p className="mt-1 text-sm text-gray-700">
+            <p className="font-semibold text-somity-text">কোনো সদস্য পাওয়া যায়নি</p>
+            <p className="mt-1 text-sm text-somity-text-secondary">
               সদস্য যোগ করা থাকলে এখানে তালিকা আসবে। নেটওয়ার্ক বা login-এর
               সমস্যা হলে আবার চেষ্টা করুন।
             </p>
@@ -427,8 +427,8 @@ const MemberLedger: React.FC = () => {
                 <div className="flex min-w-0 items-center gap-3">
                   <MemberAvatar name={member.name} size="lg" />
                   <div className="min-w-0">
-                    <p className="truncate text-lg font-bold text-gray-900">{member.name}</p>
-                    <p className="text-sm text-gray-700">
+                    <p className="truncate text-lg font-bold text-somity-text">{member.name}</p>
+                    <p className="text-sm text-somity-text-secondary">
                       সদস্য নম্বর: {member.member_number ?? '—'}
                       {member.status
                         ? ` • ${MEMBER_STATUS_LABELS[member.status] ?? member.status}`
@@ -438,7 +438,7 @@ const MemberLedger: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <p className="text-sm text-gray-700">সদস্য বাছুন</p>
+                <p className="text-sm text-somity-text-secondary">সদস্য বাছুন</p>
               )}
               <MemberSearchBox
                 members={data.members}
@@ -449,8 +449,8 @@ const MemberLedger: React.FC = () => {
 
             {wealthLoad.kind === 'loading' && !wealth && (
               <div className={`${CARD} flex items-center gap-3 p-4`}>
-                <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-emerald-800" />
-                <p className="text-sm text-gray-700">বকেয়া হিসাব লোড হচ্ছে…</p>
+                <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-somity-primary" />
+                <p className="text-sm text-somity-text-secondary">বকেয়া হিসাব লোড হচ্ছে…</p>
               </div>
             )}
 
@@ -459,32 +459,32 @@ const MemberLedger: React.FC = () => {
                 {/* 2. বকেয়া card */}
                 <section
                   className={`${CARD} border-t-4 p-4 md:p-5 print:hidden ${
-                    hasDue ? 'border-t-red-600' : 'border-t-emerald-800'
+                    hasDue ? 'border-t-somity-due' : 'border-t-somity-primary'
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <h2 className="text-base font-bold text-gray-900">
+                      <h2 className="text-base font-bold text-somity-text">
                         বকেয়া চাঁদা — Cycle {wealth.cycle.cycleNumber}
                       </h2>
-                      <p className="mt-1 text-sm text-gray-700">
+                      <p className="mt-1 text-sm text-somity-text-secondary">
                         {periodLabel(wealth, elapsedMonths)} (চলতি মাসসহ) •
                         মাসে {fmtBDT(wealth.monthlyFee)}
                       </p>
                       {hasDue ? (
                         <>
-                          <p className="mt-3 text-sm text-gray-800">
+                          <p className="mt-3 text-sm text-somity-text-soft">
                             বকেয়া মাস: {wealth.dueMonths.map(bnMonthYear).join(', ')}
                           </p>
-                          <p className="mt-1 text-3xl font-extrabold text-red-700">
+                          <p className="mt-1 text-3xl font-extrabold text-somity-due-dark">
                             {fmtBDT(wealth.dueAmount)}
-                            <span className="ml-2 align-middle text-sm font-semibold text-gray-700">
+                            <span className="ml-2 align-middle text-sm font-semibold text-somity-text-secondary">
                               ({wealth.dueMonths.length} মাস)
                             </span>
                           </p>
                         </>
                       ) : (
-                        <p className="mt-3 text-2xl font-extrabold text-emerald-800">
+                        <p className="mt-3 text-2xl font-extrabold text-somity-primary">
                           কোনো বকেয়া নেই ✓
                         </p>
                       )}
@@ -555,7 +555,7 @@ const MemberLedger: React.FC = () => {
                     </div>
                   </div>
                   {!member.phone && (
-                    <p className="mt-2 text-xs text-gray-600">
+                    <p className="mt-2 text-xs text-somity-text-tertiary">
                       এই সদস্যের মোবাইল নম্বর সেভ নেই — WhatsApp বাটনে চাপলে
                       কাকে পাঠাবেন তা WhatsApp-এ বাছতে হবে।
                     </p>
@@ -574,13 +574,13 @@ const MemberLedger: React.FC = () => {
                               title={`${bnMonthYear(key)} — ${paid ? 'জমা' : 'বকেয়া'}${isCurrent ? ' (চলতি মাস)' : ''}`}
                               className={`flex h-7 w-7 items-center justify-center rounded text-[11px] font-bold ${
                                 paid
-                                  ? 'bg-emerald-800 text-white'
-                                  : 'bg-red-100 text-red-700 ring-1 ring-inset ring-red-300'
-                              } ${isCurrent ? 'ring-2 ring-emerald-800 ring-offset-1' : ''}`}
+                                  ? 'bg-somity-primary text-white'
+                                  : 'bg-somity-due-soft-strong text-somity-due-dark ring-1 ring-inset ring-somity-due-ring'
+                              } ${isCurrent ? 'ring-2 ring-somity-primary ring-offset-1' : ''}`}
                             >
                               {monthNum}
                             </span>
-                            <span className="h-3 text-[9px] leading-3 text-gray-600">
+                            <span className="h-3 text-[9px] leading-3 text-somity-text-tertiary">
                               {monthNum === 1 || key === elapsedMonths[0] ? key.slice(0, 4) : ''}
                             </span>
                           </div>
@@ -588,12 +588,12 @@ const MemberLedger: React.FC = () => {
                       })}
                     </div>
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-700">
+                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-somity-text-secondary">
                     <span className="flex items-center gap-1.5">
-                      <span className="inline-block h-3 w-3 rounded-sm bg-emerald-800" /> জমা
+                      <span className="inline-block h-3 w-3 rounded-sm bg-somity-primary" /> জমা
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <span className="inline-block h-3 w-3 rounded-sm bg-red-100 ring-1 ring-inset ring-red-300" /> বকেয়া
+                      <span className="inline-block h-3 w-3 rounded-sm bg-somity-due-soft-strong ring-1 ring-inset ring-somity-due-ring" /> বকেয়া
                     </span>
                     <span>চলতি মাস: {bnMonthYear(thisMonth)} (ঘরে গাঢ় দাগ)</span>
                     <span>Cycle {wealth.cycle.cycleNumber} শেষ: {bnMonthYear(wealth.cycle.endDate.slice(0, 7))}</span>
@@ -627,47 +627,47 @@ const MemberLedger: React.FC = () => {
                 {/* 3. মোট সম্পদ | লেনদেন */}
                 <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] print:hidden">
                   <section className={`${CARD} p-4 md:p-5`}>
-                    <h2 className="text-base font-bold text-gray-900">মোট সম্পদ</h2>
+                    <h2 className="text-base font-bold text-somity-text">মোট সম্পদ</h2>
                     <dl className="mt-3 space-y-2 text-sm">
                       <div className="flex justify-between gap-3">
-                        <dt className="text-gray-700">পূর্বের জমা (opening)</dt>
-                        <dd className="font-semibold text-gray-900">{fmtBDT(wealth.openingBalance)}</dd>
+                        <dt className="text-somity-text-secondary">পূর্বের জমা (opening)</dt>
+                        <dd className="font-semibold text-somity-text">{fmtBDT(wealth.openingBalance)}</dd>
                       </div>
                       <div className="flex justify-between gap-3">
-                        <dt className="text-gray-700">এই Cycle-এর সঞ্চয়</dt>
-                        <dd className="font-semibold text-gray-900">{fmtBDT(wealth.cycleSavings)}</dd>
+                        <dt className="text-somity-text-secondary">এই Cycle-এর সঞ্চয়</dt>
+                        <dd className="font-semibold text-somity-text">{fmtBDT(wealth.cycleSavings)}</dd>
                       </div>
                       <div className="flex justify-between gap-3">
-                        <dt className="text-gray-700">মুনাফা</dt>
-                        <dd className="font-semibold text-gray-900">{fmtBDT(wealth.cycleProfit)}</dd>
+                        <dt className="text-somity-text-secondary">মুনাফা</dt>
+                        <dd className="font-semibold text-somity-text">{fmtBDT(wealth.cycleProfit)}</dd>
                       </div>
-                      <div className="flex items-baseline justify-between gap-3 border-t-2 border-emerald-800 pt-2">
-                        <dt className="font-bold text-gray-900">মোট সম্পদ</dt>
-                        <dd className="text-xl font-extrabold text-emerald-800">{fmtBDT(wealth.totalWealth)}</dd>
+                      <div className="flex items-baseline justify-between gap-3 border-t-2 border-somity-primary pt-2">
+                        <dt className="font-bold text-somity-text">মোট সম্পদ</dt>
+                        <dd className="text-xl font-extrabold text-somity-primary">{fmtBDT(wealth.totalWealth)}</dd>
                       </div>
                     </dl>
                     {wealth.openingMissing && (
-                      <p className="mt-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                      <p className="mt-3 flex items-start gap-2 rounded-lg border border-somity-warning-border-strong bg-somity-warning-soft p-3 text-xs text-somity-warning-deep">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-somity-warning-dark" />
                         এই সদস্যের পূর্বের জমা (opening) এখনো সেট করা হয়নি, তাই
                         মোট সম্পদে ধরা হয়নি। Admin সেট করলেই যোগ হয়ে দেখাবে।
                       </p>
                     )}
                     {totals.loan > 0 && (
-                      <div className="mt-4 border-t border-gray-200 pt-3 text-sm">
-                        <h3 className="font-bold text-gray-900">ঋণের সারাংশ</h3>
+                      <div className="mt-4 border-t border-somity-border pt-3 text-sm">
+                        <h3 className="font-bold text-somity-text">ঋণের সারাংশ</h3>
                         <dl className="mt-2 space-y-1.5">
                           <div className="flex justify-between gap-3">
-                            <dt className="text-gray-700">মোট ঋণ</dt>
-                            <dd className="font-semibold text-gray-900">{fmtBDT(totals.loan)}</dd>
+                            <dt className="text-somity-text-secondary">মোট ঋণ</dt>
+                            <dd className="font-semibold text-somity-text">{fmtBDT(totals.loan)}</dd>
                           </div>
                           <div className="flex justify-between gap-3">
-                            <dt className="text-gray-700">কিস্তি পরিশোধ</dt>
-                            <dd className="font-semibold text-gray-900">{fmtBDT(totals.repaid)}</dd>
+                            <dt className="text-somity-text-secondary">কিস্তি পরিশোধ</dt>
+                            <dd className="font-semibold text-somity-text">{fmtBDT(totals.repaid)}</dd>
                           </div>
                           <div className="flex justify-between gap-3">
-                            <dt className="text-gray-700">ঋণ বকেয়া</dt>
-                            <dd className="font-semibold text-red-700">{fmtBDT(totals.outstanding)}</dd>
+                            <dt className="text-somity-text-secondary">ঋণ বকেয়া</dt>
+                            <dd className="font-semibold text-somity-due-dark">{fmtBDT(totals.outstanding)}</dd>
                           </div>
                         </dl>
                       </div>
@@ -675,21 +675,21 @@ const MemberLedger: React.FC = () => {
                   </section>
 
                   <section className={`${CARD} overflow-hidden`}>
-                    <h2 className="p-4 pb-2 text-base font-bold text-gray-900 md:px-5">
+                    <h2 className="p-4 pb-2 text-base font-bold text-somity-text md:px-5">
                       লেনদেন
-                      <span className="ml-2 text-xs font-medium text-gray-600">
+                      <span className="ml-2 text-xs font-medium text-somity-text-tertiary">
                         {entries.length}টি • নতুনটা আগে
                       </span>
                     </h2>
                     {entries.length === 0 ? (
-                      <p className="px-4 pb-5 text-sm text-gray-700 md:px-5">
+                      <p className="px-4 pb-5 text-sm text-somity-text-secondary md:px-5">
                         এই সদস্যের এখনো কোনো লেনদেন নেই। চাঁদা জমা, ঋণ বা কিস্তি
                         এন্ট্রি হলেই এখানে তারিখসহ দেখাবে।
                       </p>
                     ) : (
                       <div className="max-h-[480px] overflow-auto">
                         <table className="w-full min-w-[520px] text-left text-sm">
-                          <thead className="sticky top-0 bg-gray-100 text-gray-700">
+                          <thead className="sticky top-0 bg-somity-surface-muted text-somity-text-secondary">
                             <tr>
                               <th className="px-4 py-2.5 font-semibold">তারিখ</th>
                               <th className="px-4 py-2.5 font-semibold">বিবরণ</th>
@@ -699,12 +699,12 @@ const MemberLedger: React.FC = () => {
                           </thead>
                           <tbody>
                             {entries.map((e, i) => (
-                              <tr key={i} className="border-t border-gray-100">
-                                <td className="whitespace-nowrap px-4 py-2.5 text-gray-700">{e.date}</td>
-                                <td className="px-4 py-2.5 text-gray-900">{e.label}</td>
-                                <td className="px-4 py-2.5 text-gray-600">{e.ref ?? '—'}</td>
+                              <tr key={i} className="border-t border-somity-border-soft">
+                                <td className="whitespace-nowrap px-4 py-2.5 text-somity-text-secondary">{e.date}</td>
+                                <td className="px-4 py-2.5 text-somity-text">{e.label}</td>
+                                <td className="px-4 py-2.5 text-somity-text-tertiary">{e.ref ?? '—'}</td>
                                 <td className={`whitespace-nowrap px-4 py-2.5 text-right font-bold ${
-                                  e.credit ? 'text-emerald-800' : e.debit ? 'text-red-700' : 'text-gray-500'
+                                  e.credit ? 'text-somity-primary' : e.debit ? 'text-somity-due-dark' : 'text-somity-muted'
                                 }`}>
                                   {e.credit ? `+${fmtBDT(e.credit)}` : e.debit ? `−${fmtBDT(e.debit)}` : '—'}
                                 </td>
@@ -726,8 +726,8 @@ const MemberLedger: React.FC = () => {
           <div className="space-y-4">
             {wealthLoad.kind === 'loading' && (
               <div className={`${CARD} flex items-center gap-3 p-4`}>
-                <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-emerald-800" />
-                <p className="text-sm text-gray-700">সবার বকেয়া হিসাব লোড হচ্ছে…</p>
+                <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-somity-primary" />
+                <p className="text-sm text-somity-text-secondary">সবার বকেয়া হিসাব লোড হচ্ছে…</p>
               </div>
             )}
 
@@ -736,16 +736,16 @@ const MemberLedger: React.FC = () => {
                 {/* 1. সারাংশ card */}
                 <section className={`${CARD} flex flex-wrap items-start justify-between gap-4 p-4 md:p-5 print:hidden`}>
                   <div>
-                    <h2 className="text-base font-bold text-gray-900">সবার বকেয়া সারাংশ</h2>
-                    <p className="mt-1 text-sm text-gray-700">
+                    <h2 className="text-base font-bold text-somity-text">সবার বকেয়া সারাংশ</h2>
+                    <p className="mt-1 text-sm text-somity-text-secondary">
                       {allRows[0]
                         ? `Cycle ${allRows[0].cycle.cycleNumber} • ${periodLabel(allRows[0], allElapsed)} (চলতি মাসসহ)`
                         : 'কোনো সক্রিয় সদস্য নেই'}
                     </p>
-                    <p className="mt-3 text-3xl font-extrabold text-red-700">
+                    <p className="mt-3 text-3xl font-extrabold text-somity-due-dark">
                       {totalDueAll > 0 ? fmtBDT(totalDueAll) : 'বকেয়া নেই ✓'}
                     </p>
-                    <p className="mt-1 text-sm font-medium text-gray-800">
+                    <p className="mt-1 text-sm font-medium text-somity-text-soft">
                       {allRows.length} জনের মধ্যে {membersWithDue} জনের বকেয়া আছে
                     </p>
                   </div>
@@ -821,7 +821,7 @@ const MemberLedger: React.FC = () => {
 
                 {/* 2. filter + search (শুধু পর্দার table; রিপোর্টে সবাই) */}
                 <section className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4 print:hidden`}>
-                  <div className="flex rounded-lg border border-gray-300 bg-white p-1" role="group" aria-label="বকেয়া filter">
+                  <div className="flex rounded-lg border border-somity-border-strong bg-white p-1" role="group" aria-label="বকেয়া filter">
                     {([
                       { key: 'all' as const, label: 'সবাই' },
                       { key: 'due' as const, label: 'বকেয়া আছে' },
@@ -831,10 +831,10 @@ const MemberLedger: React.FC = () => {
                         type="button"
                         aria-pressed={allFilter === f.key}
                         onClick={() => setAllFilter(f.key)}
-                        className={`min-h-[44px] rounded-md px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${
+                        className={`min-h-[44px] rounded-md px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-somity-primary-light ${
                           allFilter === f.key
-                            ? 'bg-emerald-800 text-white'
-                            : 'text-gray-700 hover:bg-gray-100'
+                            ? 'bg-somity-primary text-white'
+                            : 'text-somity-text-secondary hover:bg-somity-surface-muted'
                         }`}
                       >
                         {f.label}
@@ -842,13 +842,13 @@ const MemberLedger: React.FC = () => {
                     ))}
                   </div>
                   <div className="relative w-full sm:w-80">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-somity-muted" />
                     <input
                       value={allSearch}
                       onChange={(e) => setAllSearch(e.target.value)}
                       placeholder="ID বা নাম দিয়ে খুঁজুন…"
                       aria-label="ID বা নাম দিয়ে খুঁজুন"
-                      className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 placeholder:text-gray-500 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/30"
+                      className="min-h-[44px] w-full rounded-lg border border-somity-border-strong bg-white py-2 pl-9 pr-3 text-sm text-somity-text placeholder:text-somity-muted focus:border-somity-primary-light focus:outline-none focus:ring-2 focus:ring-somity-primary-light/30"
                     />
                   </div>
                 </section>
@@ -856,7 +856,7 @@ const MemberLedger: React.FC = () => {
                 {/* 3. table */}
                 <section className={`${CARD} overflow-hidden print:hidden`}>
                   {visibleRows.length === 0 ? (
-                    <p className="p-6 text-center text-sm text-gray-700">
+                    <p className="p-6 text-center text-sm text-somity-text-secondary">
                       {allRows.length === 0
                         ? 'কোনো সক্রিয় সদস্য পাওয়া যায়নি।'
                         : 'এই filter/search-এ কোনো সদস্য নেই। (রিপোর্ট/export-এ সব সদস্যই থাকবে।)'}
@@ -864,7 +864,7 @@ const MemberLedger: React.FC = () => {
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[720px] text-left text-sm">
-                        <thead className="bg-gray-100 text-gray-700">
+                        <thead className="bg-somity-surface-muted text-somity-text-secondary">
                           <tr>
                             <th className="px-4 py-3 font-semibold">সদস্য</th>
                             <th className="px-4 py-3 font-semibold">মাসের অবস্থা</th>
@@ -878,15 +878,15 @@ const MemberLedger: React.FC = () => {
                             const paid = new Set(r.paidMonths);
                             const hasRowDue = r.dueMonths.length > 0;
                             return (
-                              <tr key={r.memberId} className="border-t border-gray-100">
+                              <tr key={r.memberId} className="border-t border-somity-border-soft">
                                 <td className="px-4 py-3">
                                   <span className="flex items-center gap-2.5">
                                     <MemberAvatar name={r.memberName ?? '?'} size="sm" />
                                     <span className="min-w-0">
-                                      <span className="block truncate font-semibold text-gray-900">
+                                      <span className="block truncate font-semibold text-somity-text">
                                         {r.memberName ?? '—'}
                                       </span>
-                                      <span className="block text-xs text-gray-600">
+                                      <span className="block text-xs text-somity-text-tertiary">
                                         {r.memberNumber ?? '—'}
                                       </span>
                                     </span>
@@ -900,17 +900,17 @@ const MemberLedger: React.FC = () => {
                                         title={`${bnMonthYear(key)} — ${paid.has(key) ? 'জমা' : 'বকেয়া'}`}
                                         className={`h-4 w-4 rounded-sm ${
                                           paid.has(key)
-                                            ? 'bg-emerald-800'
-                                            : 'bg-red-50 ring-1 ring-inset ring-red-300'
+                                            ? 'bg-somity-primary'
+                                            : 'bg-somity-due-soft ring-1 ring-inset ring-somity-due-ring'
                                         }`}
                                       />
                                     ))}
                                   </span>
                                 </td>
-                                <td className={`px-4 py-3 text-center font-bold ${hasRowDue ? 'text-red-700' : 'text-emerald-800'}`}>
+                                <td className={`px-4 py-3 text-center font-bold ${hasRowDue ? 'text-somity-due-dark' : 'text-somity-primary'}`}>
                                   {r.dueMonths.length}
                                 </td>
-                                <td className={`whitespace-nowrap px-4 py-3 text-right font-bold ${hasRowDue ? 'text-red-700' : 'text-gray-500'}`}>
+                                <td className={`whitespace-nowrap px-4 py-3 text-right font-bold ${hasRowDue ? 'text-somity-due-dark' : 'text-somity-muted'}`}>
                                   {hasRowDue ? fmtBDT(r.dueAmount) : '—'}
                                 </td>
                                 <td className="px-4 py-3">
@@ -961,7 +961,7 @@ const MemberLedger: React.FC = () => {
           <div
             role="status"
             aria-live="polite"
-            className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-xl bg-gray-900 px-4 py-3 text-center text-sm font-medium text-white shadow-xl print:hidden"
+            className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-xl bg-somity-ink px-4 py-3 text-center text-sm font-medium text-white shadow-xl print:hidden"
           >
             {notice}
           </div>

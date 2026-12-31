@@ -216,6 +216,17 @@ export const claimService = {
     if (filter.status) { constraints.push({ column: 'status', value: filter.status }); }
     if (filter.collectorName) { constraints.push({ column: 'collector_name', value: filter.collectorName }); }
     const list = constraints.length ? await readClaims(constraints) : await readClaims();
+    // সদস্য নম্বর (AM002) sub-data হিসেবে দেখানোর জন্য — best-effort:
+    // members পড়তে না পারলে (RLS) দাবির তালিকা তবু আসবে, নম্বর ছাড়া।
+    const memberIds = [...new Set(list.map((c) => c.memberId).filter(Boolean))];
+    if (memberIds.length) {
+      const { data } = await supabase
+        .from('members')
+        .select('id, member_number')
+        .in('id', memberIds);
+      const numberById = new Map((data ?? []).map((m: any) => [m.id, String(m.member_number ?? '')]));
+      list.forEach((c) => { c.memberNumber = numberById.get(c.memberId) || undefined; });
+    }
     return list.sort(byNewest);
   },
 

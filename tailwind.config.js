@@ -5,6 +5,16 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
+  // Official theme helper classes (src/index.css) — always ship them,
+  // even before a page uses one. See THEME.md.
+  safelist: [
+    'somity-page-bg',
+    'somity-card',
+    'somity-card-accent',
+    'somity-card-accent-due',
+    'somity-card-accent-advance',
+    'somity-btn-primary',
+  ],
   theme: {
     extend: {
       borderRadius: {
@@ -13,6 +23,76 @@ export default {
         sm: 'calc(var(--radius) - 4px)'
       },
       colors: {
+        // ===== Official Somity theme (Member Dues / Contribution Entry palette) =====
+        // Values live as RGB triplets in src/index.css (--color-somity-*),
+        // so opacity modifiers work: bg-somity-primary/20, ring-somity-due/30.
+        // See THEME.md. Colour only — layout stays per page.
+        somity: {
+          bg: 'rgb(var(--color-somity-bg) / <alpha-value>)',
+          card: 'rgb(var(--color-somity-card) / <alpha-value>)',
+          surface: 'rgb(var(--color-somity-surface) / <alpha-value>)',
+          'surface-muted': 'rgb(var(--color-somity-surface-muted) / <alpha-value>)',
+          primary: {
+            DEFAULT: 'rgb(var(--color-somity-primary) / <alpha-value>)',
+            dark: 'rgb(var(--color-somity-primary-dark) / <alpha-value>)',
+            light: 'rgb(var(--color-somity-primary-light) / <alpha-value>)',
+            accent: 'rgb(var(--color-somity-primary-accent) / <alpha-value>)',
+            ring: 'rgb(var(--color-somity-primary-ring) / <alpha-value>)',
+            'border-hover': 'rgb(var(--color-somity-primary-border-hover) / <alpha-value>)',
+            border: 'rgb(var(--color-somity-primary-border) / <alpha-value>)',
+            'soft-strong': 'rgb(var(--color-somity-primary-soft-strong) / <alpha-value>)',
+            soft: 'rgb(var(--color-somity-primary-soft) / <alpha-value>)'
+          },
+          due: {
+            DEFAULT: 'rgb(var(--color-somity-due) / <alpha-value>)',
+            dark: 'rgb(var(--color-somity-due-dark) / <alpha-value>)',
+            deep: 'rgb(var(--color-somity-due-deep) / <alpha-value>)',
+            'border-strong': 'rgb(var(--color-somity-due-border-strong) / <alpha-value>)',
+            ring: 'rgb(var(--color-somity-due-ring) / <alpha-value>)',
+            border: 'rgb(var(--color-somity-due-border) / <alpha-value>)',
+            'soft-strong': 'rgb(var(--color-somity-due-soft-strong) / <alpha-value>)',
+            soft: 'rgb(var(--color-somity-due-soft) / <alpha-value>)'
+          },
+          advance: {
+            DEFAULT: 'rgb(var(--color-somity-advance) / <alpha-value>)',
+            dark: 'rgb(var(--color-somity-advance-dark) / <alpha-value>)',
+            deep: 'rgb(var(--color-somity-advance-deep) / <alpha-value>)',
+            border: 'rgb(var(--color-somity-advance-border) / <alpha-value>)',
+            'soft-strong': 'rgb(var(--color-somity-advance-soft-strong) / <alpha-value>)',
+            soft: 'rgb(var(--color-somity-advance-soft) / <alpha-value>)'
+          },
+          info: {
+            DEFAULT: 'rgb(var(--color-somity-info) / <alpha-value>)',
+            soft: 'rgb(var(--color-somity-info-soft) / <alpha-value>)'
+          },
+          warning: {
+            DEFAULT: 'rgb(var(--color-somity-warning) / <alpha-value>)',
+            dark: 'rgb(var(--color-somity-warning-dark) / <alpha-value>)',
+            text: 'rgb(var(--color-somity-warning-text) / <alpha-value>)',
+            deep: 'rgb(var(--color-somity-warning-deep) / <alpha-value>)',
+            'border-strong': 'rgb(var(--color-somity-warning-border-strong) / <alpha-value>)',
+            border: 'rgb(var(--color-somity-warning-border) / <alpha-value>)',
+            'soft-strong': 'rgb(var(--color-somity-warning-soft-strong) / <alpha-value>)',
+            soft: 'rgb(var(--color-somity-warning-soft) / <alpha-value>)'
+          },
+          success: {
+            DEFAULT: 'rgb(var(--color-somity-success) / <alpha-value>)',
+            dark: 'rgb(var(--color-somity-success-dark) / <alpha-value>)',
+            'border-hover': 'rgb(var(--color-somity-success-border-hover) / <alpha-value>)',
+            'soft-strong': 'rgb(var(--color-somity-success-soft-strong) / <alpha-value>)',
+            soft: 'rgb(var(--color-somity-success-soft) / <alpha-value>)'
+          },
+          text: 'rgb(var(--color-somity-text) / <alpha-value>)',
+          'text-soft': 'rgb(var(--color-somity-text-soft) / <alpha-value>)',
+          'text-secondary': 'rgb(var(--color-somity-text-secondary) / <alpha-value>)',
+          'text-tertiary': 'rgb(var(--color-somity-text-tertiary) / <alpha-value>)',
+          muted: 'rgb(var(--color-somity-muted) / <alpha-value>)',
+          faint: 'rgb(var(--color-somity-faint) / <alpha-value>)',
+          ink: 'rgb(var(--color-somity-text) / <alpha-value>)',
+          border: 'rgb(var(--color-somity-border) / <alpha-value>)',
+          'border-strong': 'rgb(var(--color-somity-border-strong) / <alpha-value>)',
+          'border-soft': 'rgb(var(--color-somity-border-soft) / <alpha-value>)'
+        },
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {

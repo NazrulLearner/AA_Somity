@@ -45,7 +45,8 @@ export const contributionRoutes: RouteObject[] = [
       // Receipt — member নিজের রসিদ খুলতে পারে বলে সবার জন্য খোলা;
       // অন্যের রসিদ আটকানো RLS-এর উপর নির্ভরশীল
       { path: 'receipt/:id', element: guard(ALL_ROLES, <Receipt />) },
-      { path: 'collection-status', element: guard(['admin', 'super_admin'], <CollectionStatusReport />) },
+      // Collection Status — Nazrul 2026-12-31: accountant/manager/president-ও দেখবে
+      { path: 'collection-status', element: guard(['super_admin', 'admin', 'president', 'manager', 'accountant'], <CollectionStatusReport />) },
 
       // Fee claim — Claim Fee সবার জন্য, Fee Claims (review) শুধু staff
       { path: 'claim', element: guard(ALL_ROLES, <ClaimFee />) },

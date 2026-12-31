@@ -79,7 +79,6 @@ export const signInUser = async (email: string, password: string): Promise<Supab
       .update({ last_login_at: new Date().toISOString() })
       .eq('id', user.id);
 
-    console.log('✅ User signed in successfully:', user.id);
     return user;
   } catch (error: any) {
     console.error('❌ Error signing in:', error);
@@ -90,24 +89,8 @@ export const signInUser = async (email: string, password: string): Promise<Supab
   }
 };
 
-// ============================================
-// RESET PASSWORD
-// ============================================
-
-export const resetUserPassword = async (email: string): Promise<void> => {
-  try {
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    if (resetError) throw resetError;
-    console.log('📧 Password reset email sent to:', email);
-  } catch (error: any) {
-    console.error('❌ Error resetting password:', error);
-    if (error.message?.includes('User not found')) throw new Error('এই ইমেইলে কোনো অ্যাকাউন্ট নেই।');
-    if (error.message?.includes('Invalid email')) throw new Error('সঠিক ইমেইল ঠিকানা দিন।');
-    throw new Error(error.message || 'পাসওয়ার্ড রিসেট করতে সমস্যা হয়েছে');
-  }
-};
+// No forgot/reset-password flow by design (2026-12-30): admin sets a
+// new temporary password via Edge Function; member changes it in-app.
 
 // ============================================
 // SIGN OUT
@@ -117,7 +100,6 @@ export const signOutUser = async (): Promise<void> => {
   try {
     const { error: signOutError } = await supabase.auth.signOut();
     if (signOutError) throw signOutError;
-    console.log('👋 User signed out');
   } catch (error: any) {
     console.error('❌ Error signing out:', error);
     throw new Error('লগআউট করতে সমস্যা: ' + error.message);
@@ -231,7 +213,6 @@ export const updateUserProfile = async (uid: string, updates: { fullName?: strin
       .update({ updated_at: new Date().toISOString() })
       .eq('id', uid);
 
-    console.log(`✅ User profile updated for ${uid}`);
   } catch (error) {
     console.error('❌ Error updating user profile:', error);
     throw error;

@@ -138,8 +138,8 @@ const AccountSettings: React.FC = () => {
       toast.error('New password is required');
       return;
     }
-    if (passwordData.newPassword.length < 6) {
-      toast.error('Password must be at least 6 characters');
+    if (passwordData.newPassword.length < 8) {
+      toast.error('পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে');
       return;
     }
     if (passwordData.newPassword !== passwordData.confirmPassword) {
@@ -181,7 +181,7 @@ const AccountSettings: React.FC = () => {
         confirmPassword: ''
       });
       setShowPasswordForm(false);
-      toast.success('Password changed successfully!');
+      toast.success('পাসওয়ার্ড বদলানো হয়েছে');
     } catch (error: any) {
       console.error('Password change error:', error);
       toast.error(error.message || 'Failed to change password');

@@ -127,6 +127,59 @@ Deno.serve(async (req: Request) => {
   } catch {
     return fail(400, "invalid_body", "তথ্য ঠিকভাবে আসেনি।", "Invalid request body.");
   }
+  // 3a) Admin password reset (member forgot password -> admin sets a
+  //     new temporary one; there is NO forgot-password email flow).
+  //     Caller already verified admin/super_admin above.
+  if (body.action === "reset_password") {
+    const targetUserId =
+      typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+    const newPassword =
+      typeof body.newPassword === "string" ? body.newPassword : "";
+    if (!UUID_RE.test(targetUserId)) {
+      return fail(400, "invalid_user", "সদস্য নির্বাচন ঠিক হয়নি।", "Invalid user.");
+    }
+    if (newPassword.length < 8) {
+      return fail(
+        400,
+        "weak_password",
+        "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।",
+        "Password must be at least 8 characters.",
+      );
+    }
+    const { data: targetRow, error: targetError } = await admin
+      .from("users")
+      .select("role, is_active")
+      .eq("id", targetUserId)
+      .maybeSingle();
+    if (targetError) {
+      return fail(500, "server_error", "সার্ভারে সমস্যা হয়েছে। আবার চেষ্টা করুন।", "Server error.");
+    }
+    if (!targetRow) {
+      return fail(404, "user_not_found", "এই অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।", "User not found.");
+    }
+    if (targetRow.role === "super_admin" && callerRow.role !== "super_admin") {
+      return fail(
+        403,
+        "super_admin_only",
+        "সুপার অ্যাডমিনের পাসওয়ার্ড শুধু সুপার অ্যাডমিনই বদলাতে পারবেন।",
+        "Only a super_admin can reset a super_admin password.",
+      );
+    }
+    const { error: updateError } = await admin.auth.admin.updateUserById(
+      targetUserId,
+      { password: newPassword },
+    );
+    if (updateError) {
+      return fail(
+        500,
+        "reset_failed",
+        "পাসওয়ার্ড বদলাতে সমস্যা। আবার চেষ্টা করুন।",
+        "Could not reset password.",
+      );
+    }
+    return json({ ok: true, action: "reset_password", targetUserId });
+  }
+
   const memberId = typeof body.memberId === "string" ? body.memberId.trim() : "";
   const email = typeof body.email === "string"
     ? body.email.trim().toLowerCase()

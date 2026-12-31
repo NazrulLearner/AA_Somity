@@ -85,7 +85,6 @@ export interface AuthContextType {
 
   signIn: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  resetPassword: (email: string) => Promise<void>;
 
   refreshUserData: () => Promise<void>;
   hasPermission: (requiredRoles: UserRole[]) => boolean;
@@ -119,6 +118,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Ref to prevent redundant somity_settings reads across auth-state transitions.
   // somity_settings/config is a singleton — fetch once after initial auth load.
   const somityInfoLoadedRef = useRef(false);
+
+  // In-flight loadUserData, keyed by user id. getSession() and
+  // onAuthStateChange(INITIAL_SESSION) both fire on refresh; without
+  // this they would fetch the profile twice.
+  const userDataLoadRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
   // ============================================
   // LOAD SOMITY INFO (from somity_settings/config)
@@ -231,7 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // LOAD USER DATA
   // ============================================
 
-  const loadUserData = async (user: SupabaseUser) => {
+  const loadUserDataOnce = async (user: SupabaseUser) => {
     try {
       // Get user profile from users table
       const { data: userProfile, error: userError } = await supabase
@@ -286,6 +290,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const loadUserData = (user: SupabaseUser): Promise<void> => {
+    const inFlight = userDataLoadRef.current;
+    if (inFlight && inFlight.userId === user.id) return inFlight.promise;
+    const promise = loadUserDataOnce(user).finally(() => {
+      if (userDataLoadRef.current?.promise === promise) {
+        userDataLoadRef.current = null;
+      }
+    });
+    userDataLoadRef.current = { userId: user.id, promise };
+    return promise;
+  };
+
   // ============================================
   // LISTEN TO AUTH STATE
   // ============================================
@@ -294,34 +310,68 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Load somity settings once (lazy — won't block auth state listener)
     void loadSomityInfo();
 
-    // Initial session check
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setSupabaseUser(session?.user ?? null);
-      if (session?.user) {
-        loadUserData(session.user);
-      }
-      setLoading(false);
-    });
+    let cancelled = false;
 
-    // Listen for auth changes
+    // Safety net: never spin forever. If the session check has not
+    // resolved in 10s (network/Supabase trouble), stop loading and
+    // let routes treat the visitor as logged out (-> /login).
+    const initTimeout = setTimeout(() => {
+      if (!cancelled) setLoading(false);
+    }, 10000);
+
+    const finishInit = () => {
+      clearTimeout(initTimeout);
+      if (!cancelled) setLoading(false);
+    };
+
+    // Initial session check. `loading` stays true until BOTH the
+    // session AND the user profile are known: `user` is derived from
+    // supabaseUser + userData, so clearing loading early made
+    // ProtectedRoute see "no user" on refresh and bounce a logged-in
+    // member through /login before the profile arrived.
+    supabase.auth
+      .getSession()
+      .then(async ({ data: { session } }) => {
+        if (cancelled) return;
+        setSession(session);
+        setSupabaseUser(session?.user ?? null);
+        if (session?.user) {
+          await loadUserData(session.user);
+        }
+      })
+      .catch((err) => {
+        console.error('Session check failed:', err);
+      })
+      .finally(finishInit);
+
+    // Listen for auth changes. Do NOT await Supabase calls inside
+    // this callback (auth lock can deadlock) — defer profile loads.
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session);
       setSupabaseUser(session?.user ?? null);
 
+      if (event === 'TOKEN_REFRESHED') return;
+
       if (session?.user) {
-        await loadUserData(session.user);
+        const authUser = session.user;
+        setTimeout(() => {
+          void loadUserData(authUser).finally(finishInit);
+        }, 0);
       } else {
         setUserData(null);
         setCurrentMember(null);
+        finishInit();
       }
-
-      setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      clearTimeout(initTimeout);
+      subscription.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ============================================
@@ -386,7 +436,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(true);
       const { error: signOutError } = await supabase.auth.signOut();
       if (signOutError) throw signOutError;
-      console.log('👋 User signed out');
     } catch (err: any) {
       console.error('Logout error:', err);
       setError('লগআউট করতে সমস্যা: ' + err.message);
@@ -396,35 +445,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // ============================================
-  // RESET PASSWORD
-  // ============================================
-
-  const resetPassword = async (email: string) => {
-    try {
-      setError(null);
-      setLoading(true);
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`,
-      });
-      if (resetError) throw resetError;
-      console.log('📧 Password reset email sent to:', email);
-    } catch (err: any) {
-      console.error('Reset password error:', err);
-      if (err.message?.includes('User not found')) {
-        setError('এই ইমেইলে কোনো অ্যাকাউন্ট নেই।');
-      } else if (err.message?.includes('Invalid email')) {
-        setError('সঠিক ইমেইল ঠিকানা দিন।');
-      } else if (err.message?.includes('Too many requests')) {
-        setError('অনেকবার চেষ্টা করেছেন। কিছুক্ষণ পর আবার চেষ্টা করুন।');
-      } else {
-        setError('পাসওয়ার্ড রিসেট করতে সমস্যা: ' + err.message);
-      }
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  };
+  // No forgot/reset-password flow by design (2026-12-30): a member who
+  // forgets contacts admin, who sets a new temporary password via the
+  // create-member-account Edge Function (action: reset_password).
 
   // ============================================
   // REFRESH USER DATA
@@ -480,7 +503,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     error,
     signIn,
     logout,
-    resetPassword,
     refreshUserData,
     hasPermission,
     isSuperAdmin,

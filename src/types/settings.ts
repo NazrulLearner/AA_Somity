@@ -314,7 +314,7 @@ export const DEFAULT_SOMITY_SETTINGS: SomitySettings = {
     currencySymbol: '৳',
     currencyCode: 'BDT',
     decimalPlaces: 2,
-    dateFormat: 'DD/MM/YYYY',
+    dateFormat: 'DD-MMM-YYYY', // default 01-Apr-2026 (FORMAT.md)
     currencyPosition: 'after',
     thousandSeparator: ',',
     decimalSeparator: '.',

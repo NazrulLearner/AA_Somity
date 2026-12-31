@@ -6,6 +6,7 @@
 // পুরো পেজ (সদস্য তালিকাসহ) blank হবে না। failedTables-এ কোন কোন অংশ
 // আসেনি তা থাকে, UI সৎ banner দেখাবে (ভুয়া ডেটা নয়)।
 import { supabase } from './supabase/client';
+import { formatAmountSettings } from '../utils/formatters/formatService';
 
 export interface MemberRow {
   id: string;
@@ -129,4 +130,6 @@ export async function fetchFinanceData(): Promise<FinanceData> {
 }
 
 export const BN_MONTHS = ['জানুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];
-export const fmtBDT = (n: number) => `৳${Math.round(n).toLocaleString('en-IN')}`;
+// Amount format Settings থেকে (central formatService, FORMAT.md);
+// settings লোডের আগে default: 1,234,567.00 ৳
+export const fmtBDT = (n: number) => formatAmountSettings(n);

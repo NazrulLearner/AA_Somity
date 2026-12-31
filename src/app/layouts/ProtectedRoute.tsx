@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
+import AuthLoadingScreen from './AuthLoadingScreen';
 import type { UserRole } from '../../types';
 
 interface ProtectedRouteProps {
@@ -12,12 +13,9 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
   const { user, userData, loading, isSuperAdmin } = useAuth();
   const location = useLocation();
 
+  // Session still restoring: neutral loading screen, never /login.
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600"></div>
-      </div>
-    );
+    return <AuthLoadingScreen />;
   }
 
   if (!user) {

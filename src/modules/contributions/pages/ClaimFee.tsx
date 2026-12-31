@@ -2,7 +2,7 @@
 // Member: "আমি ফি দিয়েছি" — ৩ ধাপের claim form  (route: /contributions/claim)
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, RefreshCw, UserX } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { claimService, type ClaimPayInfo } from '../services/claimService';
@@ -22,6 +22,7 @@ const ClaimFee: React.FC = () => {
   const [step, setStep] = useState(1);
   const [months, setMonths] = useState<ClaimableMonth[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [memberName, setMemberName] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [values, setValues] = useState<ClaimFormValues>(CLAIM_FORM_INITIAL);
@@ -34,9 +35,17 @@ const ClaimFee: React.FC = () => {
 
   const allowed = !!userData && contributionPermissions.canClaimContribution.includes(userData.role);
 
+  // অ্যাকাউন্টের সঙ্গে সদস্য রেকর্ড যুক্ত না থাকলে (যেমন super_admin টেস্ট অ্যাকাউন্ট)
+  // claim করার মতো নিজের ফি নেই — spinner ঘুরিয়ে না রেখে স্পষ্ট বার্তা দেখানো হয়।
+  const noLinkedMember = !!userData && !memberId;
+
   const load = async () => {
-    if (!memberId) return;
+    if (!memberId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError(null);
     try {
       const info = await claimService.getMemberFeeInfo(memberId);
       setMemberName(info.memberName);
@@ -49,8 +58,9 @@ const ClaimFee: React.FC = () => {
       setPayInfo(info2);
       setMonths(list);
       setSelected(new Set(list.filter((m) => m.kind === 'due').map((m) => m.key))); // বকেয়া মাস আগে থেকে বাছাই
-    } catch {
-      toast.error('মাসের তালিকা লোড করতে সমস্যা হয়েছে');
+    } catch (err) {
+      console.error('Claim months load failed:', err);
+      setLoadError('মাসের তালিকা লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।');
     } finally {
       setLoading(false);
     }
@@ -100,6 +110,7 @@ const ClaimFee: React.FC = () => {
   };
 
   const submit = async () => {
+    if (!memberId) return toast.error('আপনার অ্যাকাউন্টের সঙ্গে সদস্য রেকর্ড যুক্ত নেই, দাবি জমা দেওয়া যাবে না।');
     const payErr = payInfoError();
     if (payErr) return toast.error(payErr);
     setSubmitting(true);
@@ -130,26 +141,72 @@ const ClaimFee: React.FC = () => {
     setCreated(null); setStep(1); setValues(CLAIM_FORM_INITIAL); setAgreed(false); setProofFile(null); load();
   };
 
-  if (!allowed) {
-    return <div className="p-8 text-center text-gray-600">এই পেজ শুধু সদস্যদের জন্য।</div>;
+  // userData এখনো আসেনি — "শুধু সদস্যদের জন্য" ভুল বার্তা না দেখিয়ে অপেক্ষা
+  if (!userData) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 p-8 text-somity-text-tertiary">
+        <Loader2 className="h-7 w-7 animate-spin text-somity-primary" />
+        <p>তথ্য লোড হচ্ছে…</p>
+      </div>
+    );
   }
 
-  const nextDisabled = (step === 1 && total === 0) || (step === 3 && !agreed) || submitting;
+  if (!allowed) {
+    return <div className="p-8 text-center text-somity-text-tertiary">এই পেজ শুধু সদস্যদের জন্য।</div>;
+  }
+
+  const nextDisabled = loading || !!loadError || (step === 1 && total === 0) || (step === 3 && !agreed) || submitting;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-green-50/30 px-4 py-6">
+    <div className="min-h-screen bg-somity-bg px-4 py-6">
       <div className="mx-auto max-w-5xl space-y-5">
         <div className="flex flex-wrap items-center gap-4">
           <button onClick={() => navigate(-1)}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 font-semibold text-gray-900 hover:bg-gray-50">
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-somity-border-strong bg-white px-4 font-semibold text-somity-text hover:bg-somity-surface">
             <ArrowLeft size={18} /> পিছনে
           </button>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">ফি দাবি জমা দিন</h1>
-            <p className="text-sm text-gray-500">টাকা পাঠিয়ে থাকলে এখানে জানান। অ্যাডমিন যাচাই করলে রসিদ পাবেন।</p>
+            <h1 className="text-2xl font-bold text-somity-text">ফি দাবি জমা দিন</h1>
+            <p className="text-sm text-somity-muted">টাকা পাঠিয়ে থাকলে এখানে জানান। অ্যাডমিন যাচাই করলে রসিদ পাবেন।</p>
           </div>
         </div>
 
+        {noLinkedMember ? (
+          <section className="rounded-2xl border border-somity-border border-t-4 border-t-somity-primary bg-white p-6 shadow-sm">
+            <div className="flex items-start gap-3">
+              <UserX className="mt-0.5 h-6 w-6 flex-shrink-0 text-somity-primary" />
+              <div>
+                <h2 className="text-lg font-bold text-somity-text">আপনার অ্যাকাউন্টের সঙ্গে সদস্য রেকর্ড যুক্ত নেই</h2>
+                <p className="mt-1 text-sm leading-relaxed text-somity-text-tertiary">
+                  ফি দাবি শুধু নিজের নামে করা যায়, তাই এই পেজে আপনার নিজের সদস্য রেকর্ড থাকা দরকার।
+                  আপনি admin/staff হলে সদস্যের দাবি যাচাই করতে Fee Claims পেজে যান।
+                  নিজের ফি দাবি করতে চাইলে আপনার সদস্য অ্যাকাউন্ট দিয়ে লগইন করুন, অথবা admin-কে
+                  All Members থেকে আপনার অ্যাকাউন্টটি সদস্য রেকর্ডের সঙ্গে যুক্ত করে দিতে বলুন।
+                </p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button onClick={() => navigate('/contributions/claims')}
+                    className="inline-flex min-h-[44px] items-center rounded-xl bg-somity-primary px-5 font-semibold text-white hover:bg-somity-primary-dark">
+                    Fee Claims (দাবি যাচাই)
+                  </button>
+                  <button onClick={() => navigate(-1)}
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-somity-border-strong bg-white px-5 font-semibold text-somity-text hover:bg-somity-surface">
+                    পিছনে যান
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : loadError && step === 1 ? (
+          <section className="rounded-2xl border border-somity-border border-t-4 border-t-somity-due bg-white p-6 shadow-sm">
+            <h2 className="text-lg font-bold text-somity-text">তালিকা লোড করা যায়নি</h2>
+            <p className="mt-1 text-sm text-somity-text-tertiary">{loadError}</p>
+            <button onClick={load}
+              className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-somity-primary px-5 font-semibold text-white hover:bg-somity-primary-dark">
+              <RefreshCw size={16} /> আবার চেষ্টা করুন
+            </button>
+          </section>
+        ) : (
+        <>
         {step <= 3 && <ClaimStepper step={step} />}
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -165,11 +222,11 @@ const ClaimFee: React.FC = () => {
             {step <= 3 && (
               <div className="flex justify-between gap-3">
                 <button onClick={() => setStep((s) => Math.max(1, s - 1))}
-                  className={`min-h-[48px] rounded-xl border border-gray-300 bg-white px-6 font-semibold text-gray-900 hover:bg-gray-50 ${step === 1 ? 'invisible' : ''}`}>
+                  className={`min-h-[48px] rounded-xl border border-somity-border-strong bg-white px-6 font-semibold text-somity-text hover:bg-somity-surface ${step === 1 ? 'invisible' : ''}`}>
                   পিছনে
                 </button>
                 <button onClick={step === 3 ? submit : next} disabled={nextDisabled}
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-green-600 px-6 font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600">
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-somity-primary px-6 font-semibold text-white hover:bg-somity-primary-dark disabled:cursor-not-allowed disabled:bg-somity-border-strong disabled:text-somity-text-tertiary">
                   {submitting && <Loader2 size={16} className="animate-spin" />}
                   {step === 3 ? 'দাবি জমা দিন' : 'পরবর্তী ধাপ'}
                 </button>
@@ -178,6 +235,8 @@ const ClaimFee: React.FC = () => {
           </div>
           <ClaimSummaryAside memberName={memberName || 'সদস্য'} memberId={memberId} monthsText={monthsText} total={total} />
         </div>
+        </>
+        )}
       </div>
     </div>
   );

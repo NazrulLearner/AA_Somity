@@ -6,6 +6,7 @@ export interface CurrencyFormatOptions {
   position?: 'before' | 'after';
   decimalPlaces?: number;
   thousandSeparator?: string;
+  decimalSeparator?: string;
   showSymbol?: boolean;
 }
 
@@ -16,7 +17,7 @@ export interface CurrencyFormatOptions {
  * @returns Formatted currency string
  * 
  * @example
- * formatCurrency(1000) // "1,000 ৳"
+ * formatCurrency(1000) // "1,000.00 ৳" (default: 2 decimal, symbol after)
  * formatCurrency(1000, { position: 'before' }) // "৳ 1,000"
  * formatCurrency(1000, { currencySymbol: '$', position: 'before' }) // "$ 1,000"
  */
@@ -31,26 +32,24 @@ export const formatCurrency = (
   const {
     currencySymbol = '৳',
     position = 'after',
-    decimalPlaces = 0,
+    decimalPlaces = 2,
     thousandSeparator = ',',
+    decimalSeparator = '.',
     showSymbol = true
   } = options;
   
-  // Format the number with thousand separators
-  let formattedNumber: string;
-  
-  if (decimalPlaces > 0) {
-    formattedNumber = num.toLocaleString('en-US', {
-      minimumFractionDigits: decimalPlaces,
-      maximumFractionDigits: decimalPlaces
-    });
-  } else {
-    formattedNumber = Math.floor(num).toLocaleString('en-US');
-  }
-  
-  // Replace thousand separator if needed (for Bengali commas etc.)
+  // Format with thousand separators (আন্তর্জাতিক grouping: 1,234,567)
+  const places = Math.min(3, Math.max(0, Math.round(decimalPlaces)));
+  let formattedNumber = num.toLocaleString('en-US', {
+    minimumFractionDigits: places,
+    maximumFractionDigits: places
+  });
   if (thousandSeparator !== ',') {
-    formattedNumber = formattedNumber.replace(/,/g, thousandSeparator);
+    const [intPart, ...rest] = formattedNumber.split('.');
+    formattedNumber = [intPart.replace(/,/g, thousandSeparator), ...rest].join('.');
+  }
+  if (decimalSeparator !== '.' && formattedNumber.includes('.')) {
+    formattedNumber = formattedNumber.replace('.', decimalSeparator);
   }
   
   // Add currency symbol
@@ -81,6 +80,8 @@ export const formatCurrencyWithSettings = (
     currencySymbol?: string;
     currencyPosition?: 'before' | 'after';
     decimalPlaces?: number;
+    thousandSeparator?: string;
+    decimalSeparator?: string;
   }
 ): string => {
   if (!financialSettings) {
@@ -90,7 +91,9 @@ export const formatCurrencyWithSettings = (
   return formatCurrency(amount, {
     currencySymbol: financialSettings.currencySymbol || '৳',
     position: financialSettings.currencyPosition || 'after',
-    decimalPlaces: financialSettings.decimalPlaces || 0
+    decimalPlaces: financialSettings.decimalPlaces ?? 2,
+    thousandSeparator: financialSettings.thousandSeparator ?? ',',
+    decimalSeparator: financialSettings.decimalSeparator ?? '.'
   });
 };
 

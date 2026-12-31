@@ -13,7 +13,7 @@ const ManagerDashboard: React.FC = () => (
       links={[
         { to: '/members', label: 'সব সদস্য', hint: 'তথ্য দেখা ও সম্পাদনা' },
         { to: '/members/change-requests', label: 'সংশোধনের অনুরোধ', hint: 'অনুমোদন / বাতিল' },
-        { to: '/contributions/collection-status', label: 'বকেয়া তালিকা', hint: 'কে বাকি আছে' },
+        { to: '/contributions/collection-status', label: 'কালেকশন স্ট্যাটাস', hint: 'কে বাকি আছে' },
         { to: '/contributions/claims', label: 'ফি দাবি', hint: 'শুধু দেখা' },
       ]}
     />

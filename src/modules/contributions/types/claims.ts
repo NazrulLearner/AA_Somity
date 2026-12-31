@@ -17,6 +17,8 @@ export interface FeeClaim {
   claimId: string; // CL-2026-001
   memberId: string;
   memberName: string;
+  /** Somity member_number (AM002) — staff list-এ members table থেকে যোগ হয়; না পেলে অনুপস্থিত */
+  memberNumber?: string;
   months: ClaimMonth[];
   totalAmount: number;
   method: ClaimMethod;

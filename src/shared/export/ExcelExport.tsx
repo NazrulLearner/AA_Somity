@@ -57,7 +57,6 @@ const ExcelExport: React.FC<ExcelExportProps> = ({ data, filename = 'report', ti
       link.click();
       document.body.removeChild(link);
       
-      console.log(`✅ Exported ${data.length} records`);
     } catch (error) {
       console.error('Export error:', error);
       alert('Export failed. Please try again.');

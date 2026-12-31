@@ -11,6 +11,13 @@
 
 export type CellKind = 'text' | 'integer' | 'money' | 'percent' | 'date';
 
+export interface XlsxFormatOptions {
+  /** Settings decimalPlaces (0-3); দিলে money আন্তর্জাতিক grouping-এ (#,##0.00) */
+  decimalPlaces?: number;
+  /** Settings dateFormat: DD/MM/YYYY | MM/DD/YYYY | YYYY-MM-DD | DD-MMM-YYYY */
+  dateFormat?: string;
+}
+
 export interface XlsxColumn<T> {
   header: string;
   width?: number; // characters
@@ -54,30 +61,45 @@ function toExcelDate(v: string | number): number | null {
 // style ids must match STYLES_XML below
 const STYLE = { default: 0, header: 1, money: 2, percent: 3, date: 4, integer: 5 } as const;
 
-const STYLES_XML =
-  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-  '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-  '<numFmts count="3">' +
-  '<numFmt numFmtId="164" formatCode="[&gt;=10000000]##\\,##\\,##\\,##0.00;[&gt;=100000]##\\,##\\,##0.00;##,##0.00"/>' +
-  '<numFmt numFmtId="165" formatCode="0.00&quot;%&quot;"/>' +
-  '<numFmt numFmtId="166" formatCode="dd\\-mmm\\-yyyy"/>' +
-  '</numFmts>' +
-  '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
-  '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
-  '<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill></fills>' +
-  '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
-  '<border><left/><right/><top/><bottom style="thin"><color rgb="FF94A3B8"/></bottom><diagonal/></border></borders>' +
-  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  '<cellXfs count="6">' +
-  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-  '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
-  '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
-  '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
-  '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf>' +
-  '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
-  '</cellXfs>' +
-  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
-  '</styleSheet>';
+function stylesXml(opts?: XlsxFormatOptions): string {
+  const places = opts?.decimalPlaces === undefined
+    ? null
+    : Math.min(3, Math.max(0, Math.round(opts.decimalPlaces)));
+  const moneyFmt = places === null
+    ? '[&gt;=10000000]##\\,##\\,##\\,##0.00;[&gt;=100000]##\\,##\\,##0.00;##,##0.00'
+    : `#,##0${places ? '.' + '0'.repeat(places) : ''}`;
+  const dateFmt = ({
+    'DD/MM/YYYY': 'dd/mm/yyyy',
+    'MM/DD/YYYY': 'mm/dd/yyyy',
+    'YYYY-MM-DD': 'yyyy-mm-dd',
+    'DD-MMM-YYYY': 'dd\\-mmm\\-yyyy',
+  } as Record<string, string>)[opts?.dateFormat ?? ''] ?? 'dd\\-mmm\\-yyyy';
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="3">' +
+    `<numFmt numFmtId="164" formatCode="${moneyFmt}"/>` +
+    '<numFmt numFmtId="165" formatCode="0.00&quot;%&quot;"/>' +
+    `<numFmt numFmtId="166" formatCode="${dateFmt}"/>` +
+    '</numFmts>' +
+    '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
+    '<border><left/><right/><top/><bottom style="thin"><color rgb="FF94A3B8"/></bottom><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="6">' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf>' +
+    '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '</cellXfs>' +
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+    '</styleSheet>'
+  );
+}
 
 // ---------- sheet ----------
 function buildSheetXml<T>(columns: XlsxColumn<T>[], rows: T[]): string {
@@ -209,7 +231,7 @@ function zip(files: { name: string; data: Uint8Array }[]): Uint8Array {
 }
 
 // ---------- public API ----------
-export function buildXlsx<T>(sheetName: string, columns: XlsxColumn<T>[], rows: T[]): Uint8Array {
+export function buildXlsx<T>(sheetName: string, columns: XlsxColumn<T>[], rows: T[], format?: XlsxFormatOptions): Uint8Array {
   const safeName = (sheetName.replace(/[\[\]:*?/\\]/g, ' ').trim() || 'Sheet1').slice(0, 31);
   const files = [
     {
@@ -253,7 +275,7 @@ export function buildXlsx<T>(sheetName: string, columns: XlsxColumn<T>[], rows: 
           '</Relationships>'
       ),
     },
-    { name: 'xl/styles.xml', data: enc.encode(STYLES_XML) },
+    { name: 'xl/styles.xml', data: enc.encode(stylesXml(format)) },
     { name: 'xl/worksheets/sheet1.xml', data: enc.encode(buildSheetXml(columns, rows)) },
   ];
   return zip(files);
