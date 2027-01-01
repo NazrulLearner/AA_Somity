@@ -9,6 +9,17 @@
 
 import { supabase } from '../../../services/supabase/client';
 
+/**
+ * Financial Engine test mode (branch: financial-engine).
+ * VITE_FINANCIAL_ENGINE=true হলে Entry/Claim test Supabase-এর
+ * record_contribution_batch_v2 RPC + financial_accounts ব্যবহার করে।
+ * Flag বন্ধ (default) থাকলে আসল app আগের মতোই চলে — কোনো বদল নেই।
+ * Test-এর জন্য .env.local-এ test project-এর URL/key + এই flag বসাতে হবে
+ * (supabase/financial-engine/CONTRIBUTION-GUIDE.md দেখুন)।
+ */
+export const FINANCIAL_ENGINE_ENABLED =
+  import.meta.env.VITE_FINANCIAL_ENGINE === 'true';
+
 export const CONTRIBUTION_V2_SQL_BANNER_BN =
   'Contribution entry-র নতুন অংশ (collector / payment method / bank) এখনো চালু হয়নি। Supabase SQL Editor-এ supabase/contribution-entry-v2.sql ফাইলটি একবার run করুন, তারপর এই পেজ আবার খুলুন।';
 
@@ -132,7 +143,90 @@ export function bankBelongsToCollector(
   );
 }
 
+function mapFinancialAccount(row: any, memberById: Map<string, EntryMember>): EntryBankAccount {
+  const holder = row.holder_member_id ? memberById.get(row.holder_member_id) : undefined;
+  return {
+    id: row.id,
+    accountName: row.name ?? '',
+    accountNumber: row.account_number ?? row.account_code ?? '',
+    bankName: row.bank_name ?? row.name ?? '',
+    branchName: row.branch_name ?? '',
+    ownerType: row.type === 'somity_bank' ? 'somity' : 'collector',
+    ownerId: holder?.memberNumber ?? '',
+    collectorMemberUuid: row.holder_member_id ?? null,
+    collectorMemberNumber: holder?.memberNumber ?? null,
+    collectorName: holder?.name ?? null,
+    isDefault: row.is_default === true,
+  };
+}
+
+/**
+ * Financial Engine (test) options: members.full_name, collectors app_users
+ * role থেকে, destination account financial_accounts থেকে।
+ * Cash/wallet account UI-তে বাছতে হয় না — RPC collector ধরে খুঁজে নেয়।
+ */
+async function loadFinancialEngineOptions(): Promise<ContributionEntryOptions> {
+  const [membersRes, usersRes, accountsRes] = await Promise.all([
+    supabase
+      .from('members')
+      .select('id, member_number, full_name')
+      .eq('status', 'active')
+      .order('member_number', { ascending: true }),
+    supabase
+      .from('app_users')
+      .select('id, role, member_id, full_name')
+      .in('role', ['cashier', 'collector'])
+      .eq('is_active', true),
+    supabase
+      .from('financial_accounts')
+      .select('*')
+      .eq('is_active', true)
+      .in('type', ['somity_bank', 'collector_bank'])
+      .order('is_default', { ascending: false }),
+  ]);
+  if (membersRes.error) throw membersRes.error;
+  if (accountsRes.error) throw accountsRes.error;
+
+  const members: EntryMember[] = (membersRes.data ?? []).map((m: any) => ({
+    id: m.id,
+    memberNumber: String(m.member_number ?? ''),
+    name: m.full_name ?? '',
+    userId: null,
+  }));
+  const memberById = new Map(members.map((m) => [m.id, m]));
+
+  const collectors: EntryCollector[] = (usersRes.data ?? [])
+    .filter((u: any) => u.member_id && memberById.has(u.member_id))
+    .map((u: any) => {
+      const member = memberById.get(u.member_id)!;
+      return {
+        memberUuid: member.id,
+        memberNumber: member.memberNumber,
+        name: u.full_name || member.name,
+        phone: '',
+        userId: u.id,
+      } as EntryCollector;
+    });
+
+  const accounts = (accountsRes.data ?? []).map((r: any) =>
+    mapFinancialAccount(r, memberById),
+  );
+
+  return {
+    migrationMissing: false,
+    members,
+    collectors,
+    collectorSettingsEnabled: true,
+    somityBanks: accounts.filter((b) => b.ownerType === 'somity'),
+    collectorBanks: accounts.filter((b) => b.ownerType === 'collector'),
+    allowedPaymentMethods: ALL_METHODS,
+    allowCollectorPersonalAccount: true,
+    receiptPrefix: 'RCPT-',
+  };
+}
+
 export async function loadContributionEntryOptions(): Promise<ContributionEntryOptions> {
+  if (FINANCIAL_ENGINE_ENABLED) return loadFinancialEngineOptions();
   // Probe the v2 columns first so the page can block with a clear banner
   // instead of accepting an entry whose collector/payment/bank would drop.
   const probe = await supabase
@@ -238,12 +332,19 @@ export interface RecordedBatchRow {
   amount: number;
   receiptNumber: string | null;
   batchId: string | null;
+  /** Financial Engine mode-এ: Engine transaction id + যাচাই অবস্থা */
+  financialTransactionId?: string | null;
+  financialStatus?: string | null;
 }
 
 export async function recordContributionBatch(
   input: RecordBatchInput,
 ): Promise<RecordedBatchRow[]> {
-  const { data, error } = await supabase.rpc('record_contribution_batch', {
+  const { data, error } = await supabase.rpc(
+    FINANCIAL_ENGINE_ENABLED
+      ? 'record_contribution_batch_v2'
+      : 'record_contribution_batch',
+    {
     p_member_id: input.memberId,
     p_fee_months: input.feeMonths.map((m) => `${m}-01`),
     p_amount_per_month: input.amountPerMonth,
@@ -267,6 +368,8 @@ export async function recordContributionBatch(
     amount: Number(r.amount ?? 0),
     receiptNumber: r.receipt_number ?? null,
     batchId: r.batch_id ?? null,
+    financialTransactionId: r.financial_transaction_id ?? null,
+    financialStatus: r.financial_status ?? null,
   }));
 }
 
@@ -342,9 +445,62 @@ function mapHistoryRow(row: any): ContributionHistoryRow {
   };
 }
 
+/** Financial Engine (test) history/receipt: join ছাড়া, নাম আলাদা করে মেলানো। */
+async function fetchEngineContributionRows(
+  filter?: { column: string; value: string },
+  limit = 500,
+): Promise<ContributionHistoryRow[]> {
+  let query = supabase
+    .from('contributions')
+    .select(
+      'id, member_id, type, amount, month, year, fee_month, date, status, notes, ' +
+        'receipt_number, collector_member_id, collector_name, ' +
+        'collector_member_number, payment_method, destination_type, ' +
+        'destination_bank_account_id, payment_reference, batch_id, created_by, created_at',
+    )
+    .order('date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (filter) query = query.eq(filter.column, filter.value);
+  const [rowsRes, membersRes, accountsRes] = await Promise.all([
+    query,
+    supabase.from('members').select('id, member_number, full_name'),
+    supabase
+      .from('financial_accounts')
+      .select('id, name, bank_name, account_number, account_code'),
+  ]);
+  if (rowsRes.error) throw rowsRes.error;
+  const memberById = new Map(
+    (membersRes.data ?? []).map((m: any) => [m.id, m]),
+  );
+  const accountById = new Map(
+    (accountsRes.data ?? []).map((a: any) => [a.id, a]),
+  );
+  return (rowsRes.data ?? []).map((row: any) => {
+    const member = memberById.get(row.member_id);
+    const account = row.destination_bank_account_id
+      ? accountById.get(row.destination_bank_account_id)
+      : null;
+    return {
+      ...mapHistoryRow(row),
+      memberName: member?.full_name ?? 'সদস্য',
+      memberNumber: member?.member_number ?? '',
+      destinationBankLabel: account
+        ? `${account.bank_name ?? account.name ?? ''} — ${account.name ?? ''} (${account.account_number ?? account.account_code ?? ''})`.trim()
+        : null,
+    };
+  });
+}
+
 export async function getContributionHistory(
   limit = 500,
 ): Promise<{ rows: ContributionHistoryRow[]; migrationMissing: boolean }> {
+  if (FINANCIAL_ENGINE_ENABLED) {
+    return {
+      rows: await fetchEngineContributionRows(undefined, limit),
+      migrationMissing: false,
+    };
+  }
   const v2 = await supabase
     .from('contributions')
     .select(
@@ -415,6 +571,19 @@ const RECEIPT_SELECT =
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getReceiptBatch(id: string): Promise<ContributionHistoryRow[]> {
+  if (FINANCIAL_ENGINE_ENABLED) {
+    let rows = await fetchEngineContributionRows(
+      { column: 'receipt_number', value: id },
+      100,
+    );
+    if (!rows.length && UUID_RE.test(id)) {
+      rows = await fetchEngineContributionRows({ column: 'batch_id', value: id }, 100);
+      if (!rows.length) {
+        rows = await fetchEngineContributionRows({ column: 'id', value: id }, 100);
+      }
+    }
+    return rows.sort((a, b) => (a.feeMonth ?? '').localeCompare(b.feeMonth ?? ''));
+  }
   const query = (column: string, value: string) =>
     supabase.from('contributions').select(RECEIPT_SELECT).eq(column, value)
       .order('fee_month', { ascending: true });
