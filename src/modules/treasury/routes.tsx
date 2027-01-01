@@ -23,7 +23,16 @@ export const treasuryRoutes: RouteObject[] = [
       { index: true, element: <TreasuryDashboard /> },
       // Bank Accounts — শুধু admin/super_admin (menu + permissions.ts অনুযায়ী)
       { path: "bank-accounts", element: guard(["admin", "super_admin"], <BankAccounts />) },
-      { path: "ledger", element: <BankLedger /> },
+      // Financial Ledger — দেখা admin/super_admin/accountant/manager/president;
+      // verify/reject/reverse পেজের ভেতরে শুধু admin/super_admin।
+      // (আগের ভাঙা :id route ঠিক করা হয়েছে — এখন সব লেনদেন এক পেজে।)
+      {
+        path: "ledger",
+        element: guard(
+          ["admin", "super_admin", "accountant", "manager", "president"],
+          <BankLedger />,
+        ),
+      },
       { path: "cash", element: <CashManagement /> },
       { path: "fund-transfer", element: <FundTransfer /> },
       { path: "transactions", element: <TransactionHistory /> },

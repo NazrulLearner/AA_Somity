@@ -3,7 +3,7 @@ export const treasuryMenu = [
     key: "treasury",
     label: "Treasury",
     icon: "landmark",
-    roles: ["admin", "president", "accountant", "cashier", "super_admin"],
+    roles: ["admin", "president", "accountant", "cashier", "manager", "super_admin"],
     children: [
       {
         key: "treasury_overview",
@@ -18,6 +18,13 @@ export const treasuryMenu = [
         path: "/treasury/bank-accounts",  // menu path match routes
         icon: "building",
         roles: ["admin", "super_admin"],
+      },
+      {
+        key: "financial_ledger",
+        label: "Financial Ledger",
+        path: "/treasury/ledger",
+        icon: "book-open",
+        roles: ["admin", "super_admin", "accountant", "manager", "president"],
       },
       {
         key: "cash_management",
